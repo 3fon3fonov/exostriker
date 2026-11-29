@@ -114,7 +114,7 @@ def component_parameter_counts(prepared):
     if dynamical or getattr(prepared, 'stellar_mass_radius', False):
         roles['Transit'].update(stellar)
     roles['TTV'].update(stellar)
-    if not prepared.use_ast_hipp_gaia:
+    if not prepared.use_ast_hipp_gaia or getattr(prepared, 'use_ast_imaging', False):
         roles['Astrometry'].update(stellar)
     if cursor != len(prepared.parameters):
         raise ValueError('Parameter layout does not match statistics accounting')
@@ -149,13 +149,14 @@ def joint_information_criteria(fit):
             n += count
         if fit.type_fit.get('AST', False):
             count = 0
-            for datasets in (prepared.ast_data_sets_hipp, prepared.ast_data_sets_gaia):
-                count += sum(len(dataset[0][-1])
-                             for dataset in datasets_values(datasets) if len(dataset) and dataset[2])
-            if not count and not getattr(fit, 'use_ast_hipp_gaia', True):
-                count = sum(len(dataset[2]) + len(dataset[4])
+            if getattr(fit, 'use_ast_hipp_gaia', True):
+                for datasets in (prepared.ast_data_sets_hipp, prepared.ast_data_sets_gaia):
+                    count += sum(len(dataset[0][-1])
+                                 for dataset in datasets_values(datasets) if len(dataset) and dataset[2])
+            if getattr(fit, 'use_ast_imaging', False):
+                count += sum(len(dataset[2]) + len(dataset[4])
                             for dataset in datasets_values(fit.ast_data_sets)
-                            if len(dataset) and dataset[6] and 1 <= dataset[5] <= fit.npl)
+                            if len(dataset) and dataset[6] and int(dataset[5]) - 1 in getattr(prepared, 'mcmc_planet_slots', tuple(range(prepared.npl))))
             if not count:
                 return {}
             n += count
@@ -196,6 +197,11 @@ def collect_fit_statistics(fit, backend):
         prepared = copy.deepcopy(fit)
         prepared.prepare_for_mcmc(rtg=prepared.rtg)
         k = len(prepared.par_for_mcmc)
+        if prepared.type_fit.get('AST', False):
+            from absolute_astrometry import ensure_orbit_convention
+            convention = ensure_orbit_convention(prepared)
+            notes.append('Astrometric sky convention: ' + convention +
+                         '; primary and relative orbital offsets have opposite signs.')
     except Exception as error:
         prepared = None
         notes.append(f'Parameter count unavailable: {error}')
@@ -271,10 +277,16 @@ def collect_fit_statistics(fit, backend):
         if 'Astrometry' in active:
             try:
                 errors, loglik = [], 0.0
+                ast_times = list(prepared.ast_times)
+                if getattr(prepared, 'use_ast_imaging', False):
+                    from model_epoch import imaging_epoch
+                    ast_times[0] = imaging_epoch(prepared.epoch, prepared.ast_times)
                 # These are the along-scan components used by model_loglik.
                 for attribute, function in (
                         ('ast_data_sets_hipp', backend.ast_loglik_hipp),
                         ('ast_data_sets_gaia', backend.ast_loglik_gaia)):
+                    if not getattr(prepared, 'use_ast_hipp_gaia', True):
+                        continue
                     datasets = getattr(prepared, attribute)
                     if not any(len(dataset) and dataset[2] for dataset in datasets_values(datasets)):
                         continue
@@ -282,6 +294,7 @@ def collect_fit_statistics(fit, backend):
                         if len(dataset) and dataset[2]:
                             errors.extend(dataset[0][-1])
                     velocity_options = {
+                        'node_convention': ensure_orbit_convention(prepared),
                         'v_rad': getattr(prepared, 'ast_radial_velocity', 0.0),
                         'astrometric_cartesian': getattr(prepared, 'astrometric_cartesian', False),
                     }
@@ -290,18 +303,28 @@ def collect_fit_statistics(fit, backend):
                     else:
                         velocity_options['ast_files_hipp'] = prepared.ast_data_sets_hipp
                     loglik += function(*common, datasets, prepared.npl,
-                        prepared.params.stellar_mass, prepared.ast_times, prepared.hkl,
+                        prepared.params.stellar_mass, ast_times, prepared.hkl,
                         fit_results=model_fit, return_model=False, **velocity_options)
-                if not errors and not getattr(prepared, 'use_ast_hipp_gaia', True):
+                if getattr(prepared, 'use_ast_imaging', False):
                     datasets = prepared.ast_data_sets
-                    for dataset in datasets.values() if isinstance(datasets, dict) else datasets:
-                        if len(dataset) and dataset[6] and 1 <= dataset[5] <= prepared.npl:
-                            # The relative-astrometry likelihood has independent x/y terms.
+                    from absolute_astrometry import session_imaging_parallax, ensure_orbit_convention
+                    loglik += backend.ast_loglik(*common, datasets, prepared.npl,
+                        prepared.params.stellar_mass, ast_times, prepared.hkl,
+                        fit_results=model_fit, return_model=False,
+                        parallax=session_imaging_parallax(prepared),
+                        node_convention=ensure_orbit_convention(prepared),
+                        step=getattr(prepared, 'time_step_model', 1.),
+                        tolerance=getattr(prepared, 'dyn_model_accuracy', 1.) * 1.e-13,
+                        dynamic=getattr(prepared, 'mod_dynamical', False),
+                        planet_slots=getattr(prepared, 'mcmc_planet_slots', tuple(range(prepared.npl))))
+                    # Whitened errors include the covariance determinant.
+                    import numpy as np
+                    from relative_astrometry import metadata
+                    for dataset in datasets_values(datasets):
+                        if len(dataset) and dataset[6]:
+                            correlation = np.asarray(metadata(dataset).get('correlation', 0.))
                             errors.extend(dataset[2])
-                            errors.extend(dataset[4])
-                    loglik = backend.ast_loglik(*common, datasets, prepared.npl,
-                        prepared.params.stellar_mass, prepared.ast_times, prepared.hkl,
-                        fit_results=model_fit, return_model=False)
+                            errors.extend(np.asarray(dataset[4]) * np.sqrt(1. - correlation ** 2))
                 rows['Astrometry'] = gaussian_statistics(loglik, errors)
             except Exception as error:
                 notes.append(f'Astrometry statistics unavailable: {error}')

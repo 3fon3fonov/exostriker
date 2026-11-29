@@ -405,8 +405,14 @@ start with #. The imaging importer reads:</p>
 <pre># BJD        x         sigma_x   y        sigma_y
 2458000.5    120.0     1.0       45.0     1.0</pre>
 <p>Use full Julian dates, finite coordinates, and positive uncertainties.
-Match x and y to the selected astrometry convention and use the angular units
-expected by that model; the importer does not infer units from the header.</p>
+Default x/y are companion-minus-primary east (Delta RA cos Dec) and north,
+in mas. A sixth column optionally gives their correlation coefficient.</p>
+<pre># relative_astrometry format=sep_pa units=arcsec
+# parallax_mas 51.94
+# BJD separation sigma_separation PA_deg sigma_PA_deg [correlation]</pre>
+<p>Separation/PA files require format=sep_pa; PA is measured north through east.
+Units may be mas or arcsec. Set the positive fixed parallax in the imaging panel
+(or provide parallax_mas in the file header).</p>
 <h2>Check the input convention</h2>
 <p>Verify the time, angular units, coordinate convention, and uncertainty
 columns expected by the selected importer. Position-angle and separation data

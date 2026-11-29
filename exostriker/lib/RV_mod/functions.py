@@ -114,6 +114,9 @@ def extend_legacy_dataset_slots(session, defaults):
 
 
 def check_for_missing_instances(fit,fit_new):
+    from absolute_astrometry import ensure_orbit_convention
+    ensure_orbit_convention(fit_new)
+
     # Selector defaults belong to the loaded session, never the currently open one.
     if not hasattr(fit_new, 'ast_standard_solution'):
         fit_new.ast_standard_solution = None

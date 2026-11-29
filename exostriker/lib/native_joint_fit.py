@@ -1,4 +1,4 @@
-"""Native bounded LM/Simplex fits of normalized Gaussian RV/LC/TTV/TDV lnL.
+"""Native bounded LM/Simplex fits of RV/LC/TTV/TDV and relative-astrometry lnL.
 
 Python packs inputs and publishes the final result. Trial models, mass conversion,
 likelihood, optimization, and covariance are evaluated in Fortran, without callbacks.
@@ -18,7 +18,7 @@ class JointFitResult:
     models: np.ndarray
     variances: np.ndarray
     loglik: float
-    components: np.ndarray  # RV, LC, timing, duration, normalized mid-transit flux
+    components: np.ndarray  # RV, LC, timing, duration, depth; optional relative astrometry
     covariance: np.ndarray
     errors: np.ndarray
     diagnostics: dict
@@ -147,6 +147,8 @@ class JointFitProblem:
                 **call_options,
             )
         par, mu, var, ll, comp, cov, err, diag, event_counts, event_table, physical_rv, physical_flux, parts, mean_anomaly = out
+        if not np.any(self.meta[:, 0] >= 6):
+            comp = comp[:5]
         if not len(self.free_indices):
             cov = cov[:0, :0]
             err = err[:0]
@@ -251,7 +253,9 @@ def unsupported_reason(s):
     if not any(s.use_planet) and s.type_fit.get('TTV'):
         return 'timing fits without planets'
     if s.type_fit.get('AST', False):
-        return 'astrometry'
+        from relative_astrometry import enabled
+        if not enabled(s) or getattr(s, 'use_ast_hipp_gaia', False):
+            return 'absolute astrometry'
     if s.rtg[1] or s.rtg[3]:
         return 'Gaussian processes'
     if s.gr_flag:
@@ -292,7 +296,9 @@ def prepare(
     nd = len(ds)
     initial = np.array(s.parameters, float)
     nf = len(initial)
-    pv = np.zeros(10 * n + 684)
+    from relative_astrometry import enabled as relative_enabled, pack_observations
+    hasast = relative_enabled(s)
+    pv = np.zeros(10 * n + 684 + 2 * int(hasast))
     mapping = np.zeros(len(pv), np.int32)
     scales = np.maximum(abs(initial) * .02, 1e-3)
     def link(target,index,value=None,scale=None):
@@ -318,6 +324,13 @@ def prepare(
                 scale=[s.P[slot] * .002, max(abs(s.pl_a[slot]) * .02, .1), .005][k],
             )
     off = 10 * n
+    if hasast:
+        parallax = float(getattr(s, 'relative_astrometry_parallax', 0.))
+        if not np.isfinite(parallax) or parallax <= 0.:
+            raise ValueError('Set a positive imaging parallax in mas.')
+        pv[10 * n + 684] = parallax
+        from absolute_astrometry import ensure_orbit_convention, imaging_orientation
+        pv[10 * n + 685] = imaging_orientation(ensure_orbit_convention(s))
     pv[off:off + 4] = [s.params.stellar_mass, s.stellar_radius, s.rv_lintr, s.rv_quadtr]
     link(off, nf - 1, scale=max(s.params.stellar_mass * .02, 1e-3))
     from stellar_parameters import radius_mode
@@ -369,6 +382,9 @@ def prepare(
     if hasrv or haslc:
         from model_epoch import resolve_epoch
         epoch = resolve_epoch(s, hasrv, haslc)
+    if hasast and not hasrv and not haslc:
+        from model_epoch import imaging_epoch
+        epoch = imaging_epoch(s.epoch, s.ast_times)
     if not np.isfinite(epoch):
         raise ValueError('The orbital epoch must be finite.')
     metas = []
@@ -421,6 +437,16 @@ def prepare(
                     raise ValueError('Invalid depth/duration array lengths.')
                 metas.extend([[kind, d + 1, j + 1, int(num)] for num in nn])
                 observations.extend(np.column_stack((t, y, e, np.zeros(len(t)))))
+    if hasast:
+        for d, row in s.ast_data_sets.items():
+            if not len(row) or not row[6]:
+                continue
+            slot = int(row[5]) - 1
+            if row[5] != int(row[5]) or slot not in slots:
+                raise ValueError('Relative astrometry refers to an inactive companion.')
+            new_meta, new_data = pack_observations(row, d, slots.index(slot), epoch, len(metas))
+            metas.extend(new_meta)
+            observations.extend(new_data)
     if not metas:
         raise ValueError('No observations for the selected fit components.')
     meta = np.asarray(metas, np.int32)
@@ -474,7 +500,7 @@ def prepare(
         ],
         np.int32,
     )
-    if not any((kind <= 2 or selected_components[kind - 3] for kind in meta[:, 0])):
+    if not any((kind <= 2 or kind >= 6 or selected_components[kind - 3] for kind in meta[:, 0])):
         raise ValueError('Select at least one fitted timing, duration, depth, RV, or transit component.')
     settings = np.array([epoch, s.time_step_model, s.dyn_model_accuracy * 1e-13, s.ttv_times[0], s.ttv_times[2], 0., 1e-7, 0.])
     settings[5] = float(getattr(s, 'mass_parameterization', False))
@@ -724,7 +750,7 @@ def timing_results(s, problem, result):
         ]
         short = [numbers[selected].copy(), model.copy()]
         full = cm[d]
-    return [float(sum(result.components[2:])), short, full, cd, cm]
+    return [float(sum(result.components[2:5])), short, full, cd, cm]
 
 
 def likelihood_from_joint(session, result):
@@ -819,11 +845,24 @@ def publish_results(s, par, opt, tr_model, errors, flags):
     r.native_free_indices = result.free_indices.copy()
     r.native_component_loglik = result.components.copy()
     r.native_loglik = result.loglik
-    r.native_ttv_loglik = float(sum(result.components[2:]))
+    r.native_ttv_loglik = float(sum(result.components[2:5]))
+    r.native_relative_astrometry_loglik = float(result.components[5]) if len(result.components) > 5 else 0.
     if s.type_fit.get('TTV'):
         r.native_ttv_results = s.ttv_results
+    if np.any(result.meta[:, 0] >= 6):
+        relative_models = {}
+        for slot, record in s.ast_data_sets.items():
+            mask = (result.meta[:, 0] >= 6) & (result.meta[:, 1] == slot + 1)
+            if not np.any(mask):
+                continue
+            predictions = result.models[mask].reshape(-1, 2).copy()
+            coefficients = result.data[mask, 3].reshape(-1, 2)[:, 1]
+            predictions[:, 1] += coefficients * predictions[:, 0]
+            relative_models[slot] = predictions
+        r.relative_astrometry_models = relative_models
+        s.relative_astrometry_results = relative_models
     s.loglik = result.loglik
-    active = np.array([kind <= 2 or problem.config[kind + 6] for kind in result.meta[:, 0]], dtype=bool)
+    active = np.array([kind <= 2 or kind >= 6 or problem.config[kind + 6] for kind in result.meta[:, 0]], dtype=bool)
     r.native_joint_chi2 = float(np.sum(((result.data[:, 1] - result.models) ** 2 / result.variances)[active]))
     r.native_joint_ndata = int(sum(active))
     r.native_joint_dof = int(sum(active)) - len(result.free_indices)
@@ -836,7 +875,7 @@ def publish_results(s, par, opt, tr_model, errors, flags):
     # In joint RV fits retain the legacy RV component's loglik field.
     r.loglik = result.components[0] if s.type_fit.get('RV') else result.loglik
     if not s.type_fit.get('RV') and (not s.type_fit.get('Transit')):
-        mask = result.meta[:, 0] == 3
+        mask = (result.meta[:, 0] >= 6) if s.type_fit.get('AST') else (result.meta[:, 0] == 3)
         residual = result.data[mask, 1] - result.models[mask]
         r.rms = float(np.sqrt(np.mean(residual ** 2)))
         r.wrms = float(np.sqrt(np.average(residual ** 2, weights=1 / result.variances[mask])))
@@ -858,7 +897,7 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
     Enabled Gaussian/Jeffreys priors give a bounded MAP fit; use_priors=False
     explicitly requests maximum likelihood. Reported loglik remains likelihood.
     Non-convergence is reported in diagnostics; unavailable covariance is NaN.
-    GP/astrometry and other unsupported physics raise, never silently disappear.
+    GP/absolute astrometry and other unsupported physics raise, never silently disappear.
     """
     import RV_mod as rv
     start = time.perf_counter()
@@ -976,7 +1015,7 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
         print('Covariance details:', result.diagnostics['covariance_reason'])
     elif result.diagnostics['covariance_status'] != 'available' and stages[-1] != 'evaluate':
         print('Native covariance unavailable:', result.diagnostics['covariance_reason'])
-    print('lnL components (RV, LC, TTV, duration, depth):', result.components)
+    print('lnL components (RV, LC, TTV, duration, depth, relative astrometry):', result.components)
     print(f'--- Fortran joint fit: {result.diagnostics["elapsed_seconds"]:.5f} seconds; '
           f'lnL={result.loglik:.12g}; converged={result.diagnostics["converged"]} ---')
     return s

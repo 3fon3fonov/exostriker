@@ -327,11 +327,14 @@ def publish_activity(s):
 def orbital_refresh(s, **options):
     """Refresh only the orbital backbone while publishing a Python fit."""
     old = getattr(s, '_magnetic_cycle_orbital_refresh', False)
+    old_relative = getattr(s, '_relative_model_refresh', False)
     s._magnetic_cycle_orbital_refresh = True
+    s._relative_model_refresh = True
     try:
         return s.fitting(**options)
     finally:
         s._magnetic_cycle_orbital_refresh = old
+        s._relative_model_refresh = old_relative
 
 
 def publish_summary(s):

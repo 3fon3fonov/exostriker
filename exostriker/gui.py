@@ -497,6 +497,7 @@ class Exo_striker(QtWidgets.QMainWindow, Ui_MainWindow):
         self.radioButton_astrometry_cartesian.setChecked(fit.astrometric_cartesian)
         self.radioButton_astrometry_standard.setChecked(not fit.astrometric_cartesian)
         self.ast_radial_velocity.setValue(fit.ast_radial_velocity)
+        self.relative_astrometry_parallax.setValue(getattr(fit, 'relative_astrometry_parallax', 0.))
         self.param_gui_ast[0].setValue(fit.ast_alpha[0])
         self.param_gui_ast[1].setValue(fit.ast_delta[0])
         self.param_gui_ast[2].setValue(fit.ast_pi[0])        
@@ -720,6 +721,7 @@ class Exo_striker(QtWidgets.QMainWindow, Ui_MainWindow):
         if use_rigorous_astrometry(
                 fit.astrometric_cartesian, fit.ast_data_sets_hipp, fit.ast_data_sets_gaia):
             fit.ast_radial_velocity = self.ast_radial_velocity.value()
+        fit.relative_astrometry_parallax = self.relative_astrometry_parallax.value()
         fit.ast_alpha[0]    = self.param_gui_ast[0].value()
         fit.ast_delta[0]    = self.param_gui_ast[1].value()
         fit.ast_pi[0]       = self.param_gui_ast[2].value()
@@ -3531,8 +3533,7 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
         #for i in (1, 2):
         l.layout.setRowMinimumHeight(0, 220)                                                    
-        l.layout.setRowMinimumHeight(1, 30)         
-        l.layout.setRowMaximumHeight(1, 150)        
+        
         
                                                                                                        
         pe0.showAxis('top') 
@@ -3621,8 +3622,7 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
         #for i in (1, 2):
         l.layout.setRowMinimumHeight(0, 220)                                                    
-        l.layout.setRowMinimumHeight(1, 30)         
-        l.layout.setRowMaximumHeight(1, 150)                                                                                               
+                                                                                               
         p00.showAxis('top') 
         p00.showAxis('right') 
         p01.showAxis('top') 
@@ -3787,8 +3787,7 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
         #for i in (1, 2):
         l.layout.setRowMinimumHeight(0, 220)                                                    
-        l.layout.setRowMinimumHeight(1, 30)         
-        l.layout.setRowMaximumHeight(1, 150)                                                                                               
+                                                                                               
         p_ttv_00.showAxis('top') 
         p_ttv_00.showAxis('right') 
         p_ttv_01.showAxis('top') 
@@ -3860,7 +3859,8 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
         p_ast_00 = l.addPlot(0, 0, colspan=3)                                                                
         p_ast_00.hideAxis('bottom')                                                              
-        p_ast_01 = l.addPlot(1, 0, colspan=1)                                                                
+        # Retain the legacy plot handle for shared styling/session code.
+        p_ast_01 = pg.PlotItem()                                                                
         p_ast_01.setXLink(p_ast_00)      
 
         legend_ast = p_ast_00.addLegend()                                                                     
@@ -3869,8 +3869,7 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
         #for i in (1, 2):
         l.layout.setRowMinimumHeight(0, 220)                                                    
-        l.layout.setRowMinimumHeight(1, 30)         
-        l.layout.setRowMaximumHeight(1, 150)                                                                                               
+                                                                                               
         p_ast_00.showAxis('top') 
         p_ast_00.showAxis('right') 
         p_ast_01.showAxis('top') 
@@ -3922,7 +3921,8 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
         p_ast_01.getAxis('left').enableAutoSIPrefix(enable=False)
 
         ax0 = p_ast_00.getAxis('bottom')      #get handle to x-axis 0
-        ax0.setStyle(showValues=False)
+        ax0.setStyle(showValues=True)
+        p_ast_00.showAxis('bottom')
 
         l.layout.setSpacing(0.)                                                             
         l.setContentsMargins(0., 0., 0., 0.)                                                
@@ -6332,18 +6332,12 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
 #### Ast plots ################
 
-    def update_ast_pl_index(self, o_c = False):
-
-        if o_c == True:
-            pl_ind = self.ast_o_c_comboBox_pl.currentIndex()
-            self.ast_comboBox_pl.setCurrentIndex(pl_ind)
-        else:
-            pl_ind = self.ast_comboBox_pl.currentIndex()
-            print(pl_ind)
-            self.ast_o_c_comboBox_pl.setCurrentIndex(pl_ind)
-            
-        pl_ind = self.ast_comboBox_pl_hipp_gaia.currentIndex()        
-        self.ast_comboBox_pl_hipp_gaia.setCurrentIndex(pl_ind)
+    def update_ast_pl_index(self, o_c=False):
+        """Keep the two imaging selectors on the same companion slot."""
+        selected = self.ast_o_c_comboBox_pl if o_c else self.ast_comboBox_pl
+        planet_number = selected.currentData()
+        for control in (self.ast_comboBox_pl, self.ast_o_c_comboBox_pl):
+            control.setCurrentIndex(control.findData(planet_number))
         self.update_ast_plots()
 
     def initialize_astrometry_residual_plot(self):
@@ -6502,158 +6496,117 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         self.sync_astrometry_residual_axes()
 
     def update_ast_plots_img(self):
-        global fit, p_ast, p_ast_oc,p_ast_00,p_ast_01, colors,legend_ast
-        
+        """Draw imaging orbits or individual coordinates against observation time."""
+        global fit, p_ast, p_ast_00, p_ast_01, legend_ast
+        from relative_astrometry import sky_observations
+        from absolute_astrometry import session_imaging_parallax, ensure_orbit_convention
+
         self.check_ast_symbol_sizes()
+        planet_number = self.ast_comboBox_pl.currentData()
+        for panel in (p_ast, p_ast_00, p_ast_01):
+            panel.clear()
 
-        pl_ind     = self.ast_comboBox_pl.currentIndex()
- 
-        p_ast.plot(clear=True,) 
-        p_ast_oc.plot(clear=True,)
-        p_ast_00.plot(clear=True,)
-        p_ast_01.plot(clear=True,)
- 
-        ast_files = fit.ast_data_sets
+        legend_ast.clear()
+        legend_ast.setVisible(self.ast_legend.isChecked())
+        panels = (
+            (p_ast, self.ast_img_plain_use_plot_ra_dec, self.ast_img_plain_plot_ra),
+            (p_ast_00, self.ast_img_use_plot_ra_dec, self.ast_img_plot_ra),
+        )
+        for panel, coordinate_control, ra_control in panels:
+            coordinate_mode = coordinate_control.isChecked()
+            lock_aspect = self.ast_img_lock_aspect.isChecked() and not coordinate_mode
+            panel.getViewBox().setAspectLocked(lock_aspect, ratio=1.)
+            coordinate = 'RA cos(Dec)' if ra_control.isChecked() else 'Dec'
+            left_label = 'Δ ' + coordinate + ' [mas]' if coordinate_mode else 'Δ Dec [mas]'
+            bottom_label = 'BJD' if coordinate_mode else 'Δ RA cos(Dec) [mas]'
+            panel.setLabel('left', left_label, **self.plot_font_style())
+            panel.setLabel('bottom', bottom_label, **self.plot_font_style())
 
-#        print(ast_files, pl_ind+1)
+        records = [(slot, record) for slot, record in fit.ast_data_sets.items()
+                   if len(record) and record[5] == planet_number]
+        if not records:
+            return
 
-        if self.ast_legend.isChecked()==True:
-            legend_ast.clear()
-            legend_ast.setVisible(True)
-        else:
-            legend_ast.setVisible(False)
+        # The primary defines the origin of companion-relative coordinates.
+        for panel, coordinate_control, ra_control in panels:
+            if coordinate_control.isChecked():
+                continue
+            primary = panel.plot(
+                [0.], [0.], pen=None, symbol='star', symbolSize=16,
+                symbolPen='#333333', symbolBrush='#ffcc33', name='Primary star',
+            )
+            primary.setZValue(self.ast_model_z.value() + 1.)
 
         fit.prepare_for_mcmc()
-        #times = [float(fit.epoch),fit.time_step_model,float(fit.epoch)+400.0]
-#        fit.ast_times[0] = fit.epoch
-        times = fit.ast_times
- 
-        vel_files = []
-        for i in range(len(fit.rv_data_sets)):
-            if len(fit.rv_data_sets[i]) == 0:
-                continue
-            vel_files.append(fit.rv_data_sets[i][5]) 
+        active_slots = fit.mcmc_planet_slots
+        parallax = session_imaging_parallax(fit)
+        result = None
+        if (planet_number - 1 in active_slots
+                and parallax > 0.):
+            times = list(fit.ast_times)
+            from model_epoch import imaging_epoch
+            times[0] = imaging_epoch(fit.epoch, fit.ast_times)
+            vel_files = [record[5] for record in fit.rv_data_sets.values() if len(record)]
+            result = rv.ast_loglik(
+                model_vector(fit), vel_files, dict(records), fit.npl,
+                fit.params.stellar_mass, times, fit.hkl, return_model=True,
+                parallax=parallax,
+                dynamic=fit.mod_dynamical, planet_slots=active_slots,
+                node_convention=ensure_orbit_convention(fit),
+                step=fit.time_step_model, tolerance=fit.dyn_model_accuracy * 1.e-13,
+            )
+            fit.ast_results = dill.copy(result)
+            planet_index = active_slots.index(planet_number - 1)
+            model_east, model_north = result[2][planet_index][:2]
+            model_times = result[2][planet_index][2]
+            for panel, coordinate_control, ra_control in panels:
+                plot_x = model_east
+                plot_y = model_north
+                if coordinate_control.isChecked():
+                    plot_x = model_times
+                    plot_y = model_east if ra_control.isChecked() else model_north
+                curve = panel.plot(
+                    plot_x, plot_y,
+                    pen={'color': fit.ast_colors[-1], 'width': self.ast_model_width.value()},
+                )
+                curve.setZValue(self.ast_model_z.value())
 
-       
-        for j in range(len(ast_files)):
-            
-            if len(ast_files[j]) == 0 or ast_files[j][6] == False or ast_files[j][5] != pl_ind+1:
-                continue
-            
-            #first_transit = min([min(ast_files[x][1]) for x in range(10) if len(ast_files[x]) != 0 and ast_files[x][5] == pl_ind+1])
-            
+        for slot, record in records:
+            east, east_error, north, north_error = sky_observations(record)
+            # The first four style controls belong to Gaia/Hipparcos.
+            # Six imaging controls follow; retain legacy styles for later slots.
+            style_index = slot + 4 if slot < 6 else slot
+            color = fit.ast_colors[style_index]
+            style = dict(
+                pen=None, symbol=fit.pyqt_symbols_ast[style_index],
+                symbolPen=color, symbolBrush=color,
+                symbolSize=fit.pyqt_symbols_size_ast[style_index],
+            )
+            # Loaded observations remain visible when excluded from the fit.
+            for panel, coordinate_control, ra_control in panels:
+                plot_x = east
+                plot_y = north
+                error_x = east_error
+                error_y = north_error
+                if coordinate_control.isChecked():
+                    plot_x = record[0]
+                    plot_y = east if ra_control.isChecked() else north
+                    error_x = np.zeros_like(east_error)
+                    error_y = east_error if ra_control.isChecked() else north_error
+                panel.plot(plot_x, plot_y, name=record[7], **style)
+                panel.addItem(pg.ErrorBarItem(
+                    x=plot_x, y=plot_y, left=error_x, right=error_x,
+                    top=error_y, bottom=error_y, beam=0., pen=color,
+                ))
 
-            t = np.array(ast_files[j][0])
-            x_axis = np.array(ast_files[j][1])
-            x_axis_err = np.array(ast_files[j][2])
-            y_axis = np.array(ast_files[j][3])
-            y_axis_err = np.array(ast_files[j][4]) 
-            
-            if fit.npl > 0:
-                
-                if fit.rtg[0] == False:
-                    ast_loglik = rv.ast_loglik(model_vector(fit),vel_files, ast_files,fit.npl,fit.params.stellar_mass,times,fit.hkl,fit_results = False, return_model = True)
-                else:
-                    ast_loglik = rv.ast_loglik(model_vector(fit),vel_files, ast_files,fit.npl,fit.params.stellar_mass,times,fit.hkl,fit_results =fit.fit_results, return_model = True)
-
-               # print("TEst", rv.ast_loglik(model_vector(fit),vel_files, ast_files,fit.npl,fit.params.stellar_mass,times,fit.hkl,fit_results = False, return_model = False))   
-
-                if ast_loglik == None:
-                    print("Something went wrong when calculating astr. lnL....")
-                    continue
-
-                if isinstance(ast_loglik, float):
-                    return
-
-                fit.ast_results = dill.copy(ast_loglik)
-
-                ast_model_x = ast_loglik[2][pl_ind][0] 
-                ast_model_y = ast_loglik[2][pl_ind][1]
-            else:
-                ast_model_x = np.zeros(5)
-                ast_model_y = np.zeros(5)
-                
- 
-            p_ast.plot(x_axis, y_axis,
-            pen=None,
-            symbol=dill.copy(fit.pyqt_symbols_ast[j]),
-            symbolPen={'color': dill.copy(fit.ast_colors[j]), 'width': 1.1},
-            symbolSize=dill.copy(fit.pyqt_symbols_size_ast[j]),enableAutoRange=True,viewRect=True,
-            symbolBrush=dill.copy(fit.ast_colors[j]) ) 
-            
-
-            err_ = pg.ErrorBarItem(x=x_axis, y=y_axis, symbol=dill.copy(fit.pyqt_symbols_ast[j]),
-                                  # height=flux_err, 
-                                   top=y_axis_err, 
-                                   bottom=y_axis_err,
-                                   left=y_axis_err,
-                                   right=y_axis_err,
-                                   beam=0.0, pen=dill.copy(fit.ast_colors[j]))
-
-            p_ast.addItem(err_)
-
-            model_curve = p_ast.plot(ast_model_x, ast_model_y, pen={'color':  fit.ast_colors[-1], 'width': self.ast_model_width.value()}, enableAutoRange=True, viewRect=True )
-            model_curve.setZValue(self.ast_model_z.value())
-
-            if self.ast_plot_cross_hair.isChecked():
-                self.cross_hair(p_ast,log=False)
-
-            #######################################
- 
-
-            model_curve_oc = p_ast_00.plot(ast_model_x, ast_model_y, pen={'color':  fit.ast_colors[-1], 'width': self.ast_model_width.value()+1}, enableAutoRange=True, viewRect=True )
-            model_curve_oc.setZValue(self.ast_model_z.value())
-
-            p_ast_00.plot(x_axis, y_axis,
-            pen=None,  
-            symbol=dill.copy(fit.pyqt_symbols_ast[j]),
-            symbolPen={'color': dill.copy(fit.ast_colors[j]), 'width': 1.1},
-            symbolSize=dill.copy(fit.pyqt_symbols_size_ast[j]),enableAutoRange=True,viewRect=True,
-            symbolBrush=dill.copy(fit.ast_colors[j]),name=fit.ast_data_sets[j][-1] )
-
-            err_ = pg.ErrorBarItem(x=x_axis, y=y_axis, symbol=dill.copy(fit.pyqt_symbols_ast[j]),
-                                  # height=flux_err, 
-                                   top=y_axis_err, 
-                                   bottom=y_axis_err,
-                                   left=y_axis_err,
-                                   right=y_axis_err,
-                                   beam=0.0, pen=dill.copy(fit.ast_colors[j]))
-
-            p_ast_00.addItem(err_)
-
-            #######################################
-#            p_ast_01.addLine(x=None, y=0,   pen=pg.mkPen('#ff9933', width=0.8))
-
-#            model_curve_oc = p_ast_01.plot(model_N_transits,np.zeros(len(ast_model_)) ,  pen={'color':  fit.ast_colors[-1], 'width': self.ast_model_width.value()+1}, enableAutoRange=True, viewRect=True )
-#            model_curve_oc.setZValue(self.ast_model_z.value())
-
-
-#            p_ast_01.plot(t, flux_o_c,
-#            pen=None,  
-#            symbol=dill.copy(fit.pyqt_symbols_ast[j]),
-#            symbolPen={'color': dill.copy(fit.ast_colors[j]), 'width': 1.1},
-#            symbolSize=dill.copy(fit.pyqt_symbols_size_ast[j]),enableAutoRange=True,viewRect=True,
-#            symbolBrush=dill.copy(fit.ast_colors[j]) )
-
-#            err_oc = pg.ErrorBarItem(x=t, y=flux_o_c, symbol=dill.copy(fit.pyqt_symbols_ast[j]),
-            #height=flux_err,
-#            top=flux_err,
-#            bottom=flux_err,
-#            beam=0.0, pen=dill.copy(fit.ast_colors[j]))
-
-#            p_ast_01.addItem(err_oc)
-
-
-            if self.ast_o_c_plot_cross_hair.isChecked():
-#                #self.cross_hair(p_ast_oc,log=False)  
-                self.cross_hair(p_ast_00,log=False)  
-                self.cross_hair(p_ast_01,log=False)  
-
+        if self.ast_plot_cross_hair.isChecked():
+            self.cross_hair(p_ast, log=False)
+        if self.ast_o_c_plot_cross_hair.isChecked():
+            self.cross_hair(p_ast_00, log=False)
         if self.ast_plot_autorange.isChecked():
-            p_ast.autoRange()           
-            p_ast_oc.autoRange()  
+            for panel in (p_ast, p_ast_00):
+                panel.autoRange()
 
-   
     def update_ast_plots_gaia(self, clear_plot=True):
         global fit, p_ast_hipp, p_ast_oc,p_ast_00,p_ast_01, colors,legend_ast_hipp
         
@@ -6679,7 +6632,10 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             legend_ast_hipp.setVisible(False)
 
         fit.prepare_for_mcmc()
-        times = fit.ast_times 
+        times = list(fit.ast_times)
+        if getattr(fit, 'use_ast_imaging', False):
+            from model_epoch import imaging_epoch
+            times[0] = imaging_epoch(fit.epoch, fit.ast_times)
  
         vel_files = []
         for i in range(len(fit.rv_data_sets)):
@@ -6710,6 +6666,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             model_samp=self.ast_points_to_draw_model.value(),
             v_rad=getattr(fit, "ast_radial_velocity", 0.0),
             astrometric_cartesian=getattr(fit, "astrometric_cartesian", False),
+            node_convention=getattr(fit, 'astrometric_node_convention', 'legacy_stellar'),
             ast_files_hipp=fit.ast_data_sets_hipp,
             plot_planet=plot_planet)
         if ast_loglik is None or np.isscalar(ast_loglik):
@@ -6990,7 +6947,10 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             legend_ast_hipp.setVisible(False)
 
         fit.prepare_for_mcmc()
-        times = fit.ast_times 
+        times = list(fit.ast_times)
+        if getattr(fit, 'use_ast_imaging', False):
+            from model_epoch import imaging_epoch
+            times[0] = imaging_epoch(fit.epoch, fit.ast_times)
  
         vel_files = []
         for i in range(len(fit.rv_data_sets)):
@@ -7022,6 +6982,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             ast_files_gaia=fit.ast_data_sets_gaia,
             v_rad=getattr(fit, "ast_radial_velocity", 0.0),
             astrometric_cartesian=getattr(fit, "astrometric_cartesian", False),
+            node_convention=getattr(fit, 'astrometric_node_convention', 'legacy_stellar'),
             plot_planet=plot_planet)
         if ast_loglik is None or np.isscalar(ast_loglik):
             return
@@ -7276,6 +7237,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
     def ast_pl_combo(self):
         global fit
 
+        imaging_slot = self.ast_comboBox_pl.currentData()
         phase_slot = self.ast_phase_planet.currentData()
         phase_blocker = QtCore.QSignalBlocker(self.ast_phase_planet)
         self.ast_phase_planet.clear()
@@ -7293,8 +7255,9 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             self.ast_o_c_comboBox_pl.addItem('Planet %s'%str(i+1),i+1) 
             self.ast_comboBox_pl_hipp_gaia.addItem('Planet %s'%str(i+1),i+1) 
                         
-        self.ast_comboBox_pl.setCurrentIndex(0)
-        self.ast_o_c_comboBox_pl.setCurrentIndex(0)
+        imaging_index = max(self.ast_comboBox_pl.findData(imaging_slot), 0)
+        self.ast_comboBox_pl.setCurrentIndex(imaging_index)
+        self.ast_o_c_comboBox_pl.setCurrentIndex(imaging_index)
         self.ast_comboBox_pl_hipp_gaia.setCurrentIndex(0)
         phase_index = self.ast_phase_planet.findData(phase_slot)
         self.ast_phase_planet.setCurrentIndex(max(phase_index, 0))
@@ -9333,6 +9296,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
  
             previous_dataset = fit.ast_data_sets[but_ind-1]
             fit.add_ast_dataset('test', str(input_files[0]), ast_idset =but_ind-1, planet =planet_N, use = use_planet_N )
+            self.relative_astrometry_parallax.setValue(getattr(fit, 'relative_astrometry_parallax', 0.))
             #self.update_use_from_session()
             #self.update_use()
             #self.update_params()
@@ -9354,6 +9318,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             self.initialize_imported_dataset('AST')
  
             self.plot_tabs.setCurrentWidget(self.tab_timeseries_ast)
+            self.update_ast_plots_img()
 
 
 
@@ -9373,6 +9338,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         self.check_type_fit()
         self.mute_boxes()
         self.update_ast_file_buttons()
+        self.update_ast_plots_img()
  
 
     def update_ast_file_buttons(self):
@@ -9409,6 +9375,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             else:
                 fit.ast_data_sets[i][5] = self.ast_data_to_planet[i].value()
 
+        self.update_ast_plots_img()
+
     def use_ast_dataset_to_planet(self):
 
         for i in range(10):
@@ -9416,7 +9384,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                 continue
             else:
                 fit.ast_data_sets[i][6] = self.use_ast_data_to_planet[i].isChecked()
- 
+
+        self.update_ast_plots_img()
 
     def set_ast_dataset_to_planet(self):
 
@@ -10585,7 +10554,13 @@ Transit duration: %s d
         self.check_priors_jeff()   
         self.check_scipy_min()
 
-        self.start_calculation('scipy', {'ff': ff}, self.worker_ast_fitting_complete)
+        from native_joint_fit import unsupported_reason
+        native = self.radioButton_fortran77.isChecked() and unsupported_reason(fit) is None
+        if native:
+            self.check_fortran_min()
+        optimizer = 'Fortran' if native else 'SciPy'
+        self.statusBar().showMessage('Fitting astrometry with %s...' % optimizer)
+        self.start_calculation('native_joint' if native else 'scipy', {'ff': ff}, self.worker_ast_fitting_complete)
 
 
     def ast_fit(self, ff=0 ):
@@ -10618,7 +10593,8 @@ Transit duration: %s d
 
 
     def worker_Nbody(self):
-        if getattr(self, '_calculation', None) is not None:
+        if self._orbital_calculation is not None:
+            self.stop_orbital_calculation()
             return
         global fit  
 
@@ -10653,7 +10629,8 @@ Transit duration: %s d
 
 
     def worker_Nbody_arb(self):
-        if getattr(self, '_calculation', None) is not None:
+        if self._orbital_calculation is not None:
+            self.stop_orbital_calculation()
             return
         global fit  
 
@@ -10883,7 +10860,66 @@ Transit duration: %s d
                            safe_mode=0, corrector=11, verbose=True)
         else:
             operation = 'stability'
-        self.start_calculation(operation, options, self.worker_Nbody_complete)
+        self.start_independent_orbital_calculation(operation, options)
+
+    def start_independent_orbital_calculation(self, operation, options):
+        """Integrate a private snapshot without locking inference or plot controls."""
+        global fit
+        if self._orbital_calculation is not None:
+            return False
+        try:
+            worker = ProcessWorker(fit, operation, options)
+        except Exception:
+            self.button_orb_evol.setEnabled(True)
+            self.run_orb_evol_arbitary.setEnabled(True)
+            self.get_error_msg('Could not start orbital evolution:\n' + traceback.format_exc())
+            return False
+
+        buttons = (self.button_orb_evol, self.run_orb_evol_arbitary)
+        self._orbital_calculation = dict(
+            worker=worker, session=fit, cancelled=False,
+            buttons=[(button, button.text()) for button in buttons])
+        for button in buttons:
+            button.setText('Stop simulation')
+            button.setEnabled(True)
+        worker.signals.output.connect(self._calculation_output)
+        worker.signals.finished.connect(self.orbital_calculation_finished)
+        self.threadpool.start(worker)
+        return True
+
+    def stop_orbital_calculation(self):
+        """Stop only the independent simulation and discard partial histories."""
+        job = self._orbital_calculation
+        if job is None:
+            return
+        job['cancelled'] = True
+        job['worker'].stop()
+        for button, text in job['buttons']:
+            button.setText('Stopping simulation…')
+
+    def orbital_calculation_finished(self, status, payload):
+        """Adopt integration outputs without replacing a concurrent fitted orbit."""
+        global fit
+        job = self._orbital_calculation
+        if job is None:
+            return
+        self._orbital_calculation = None
+        for button, text in job['buttons']:
+            button.setText(text)
+            button.setEnabled(True)
+
+        if status == 'result' and not job['cancelled']:
+            from calculation_controls import adopt_orbital_results
+            adopt_orbital_results(job['session'], payload)
+            if fit is job['session']:
+                self.worker_Nbody_complete()
+        elif status == 'error':
+            self.get_error_msg(str(payload))
+
+        if (getattr(self, '_close_after_calculation', False)
+                and self._calculation is None
+                and self._corner_calculation is None):
+            self.close()
 
 
     def update_RV_jitter_flag(self):
@@ -11429,6 +11465,36 @@ will be highly appreciated!
 
 
     def run_auto_fit(self):
+        """Protect auto-fit inputs while leaving plots and simulations usable."""
+        if (getattr(self, '_calculation', None) is not None
+                or getattr(self, '_auto_fit_running', False)):
+            return
+        from calculation_controls import lockable_controls
+        controls = self.findChildren(QtWidgets.QAbstractButton)
+        controls += self.findChildren(QtWidgets.QAbstractSpinBox)
+        controls += self.findChildren(QtWidgets.QComboBox)
+        controls += self.findChildren(QtWidgets.QLineEdit)
+        controls += [self.menuBar()]
+        controls = lockable_controls(self, controls)
+        self._auto_fit_controls = [
+            (control, control.isEnabledTo(control.parentWidget()))
+            for control in controls if control is not self.Stop_button]
+        self._auto_fit_running = True
+        for control, enabled in self._auto_fit_controls:
+            control.setEnabled(False)
+        try:
+            self._run_auto_fit()
+        finally:
+            self._auto_fit_running = False
+            for control, enabled in self._auto_fit_controls:
+                control.setEnabled(enabled)
+            self._auto_fit_controls = []
+            # Discovery may have added planets since the original widget state
+            # was saved. Apply their current parameter enablement after unlock.
+            self.mute_boxes()
+            self.mute_buttons(trigger=True)
+
+    def _run_auto_fit(self):
         if getattr(self, '_calculation', None) is not None:
             return
         global fit
@@ -11974,7 +12040,8 @@ will be highly appreciated!
                         continue
                     else:
                         z=z+1
-                        if fit.ast_data_sets[i][5] > fit.npl and fit.ast_data_sets[i][6] == True:
+                        if (fit.ast_data_sets[i][6]
+                                and not fit.use_planet[int(fit.ast_data_sets[i][5]) - 1]):
                             choice = QtWidgets.QMessageBox.information(self, 'Warning!',"Astrometry dataset %s is set to planet %s but this planet is not included. Okay?"%(i+1,fit.ast_data_sets[i][5]), QtWidgets.QMessageBox.StandardButton.Ok)      
                             #self.button_fit.setEnabled(True)
                             self.mute_buttons(trigger=True)
@@ -12230,6 +12297,9 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
             from calculation_controls import preserve_display_settings
             preserve_display_settings(job['original'], payload)
             fit = payload
+            orbital_job = getattr(self, '_orbital_calculation', None)
+            if orbital_job is not None and orbital_job['session'] is job['original']:
+                orbital_job['session'] = fit
             for index, session in enumerate(ses_list):
                 if session is job['original']:
                     ses_list[index] = fit
@@ -12633,7 +12703,7 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         self.tabWidget_helper.setCurrentWidget(self.tab_info)
 
     def worker_cornerplot(self, type_plot = "mcmc"):
-        if getattr(self, '_calculation', None) is not None:
+        if self._corner_calculation is not None:
             return
         global fit  
 
@@ -12671,7 +12741,27 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
 
 
         # Pass the function to execute
-        self.start_calculation('corner', {'type_plot': type_plot}, self.worker_cornerplot_complete)
+        try:
+            worker = ProcessWorker(fit, 'corner', {'type_plot': type_plot})
+        except Exception:
+            self.worker_cornerplot_complete()
+            self.get_error_msg('Could not start cornerplot:\n' + traceback.format_exc())
+            return
+        self._corner_calculation = worker
+        worker.signals.output.connect(self._calculation_output)
+        worker.signals.finished.connect(self.cornerplot_calculation_finished)
+        self.threadpool.start(worker)
+
+    def cornerplot_calculation_finished(self, status, payload):
+        """A display job never adopts the worker's copy of fitted parameters."""
+        self._corner_calculation = None
+        self.worker_cornerplot_complete()
+        if status == 'error':
+            self.get_error_msg(str(payload))
+        if (getattr(self, '_close_after_calculation', False)
+                and self._calculation is None
+                and self._orbital_calculation is None):
+            self.close()
 
 
     def make_cornerplot(self,type_plot = 'mcmc'):
@@ -14206,6 +14296,22 @@ Please install via 'pip install ttvfast'.
 
 
     def closeEvent(self, event):
+        if self._corner_calculation is not None:
+            event.ignore()
+            self._close_after_calculation = True
+            self._corner_calculation.stop()
+            if self._orbital_calculation is not None:
+                self.stop_orbital_calculation()
+            if self._calculation is not None:
+                self.stop_calculation(confirm=False)
+            return
+        if self._orbital_calculation is not None:
+            event.ignore()
+            self._close_after_calculation = True
+            self.stop_orbital_calculation()
+            if self._calculation is not None:
+                self.stop_calculation(confirm=False)
+            return
         if self._calculation is not None:
             event.ignore()
             self._close_after_calculation = True
@@ -14241,6 +14347,10 @@ Please install via 'pip install ttvfast'.
 
 
     def mute_buttons(self, trigger=True):
+        if trigger and getattr(self, '_auto_fit_running', False):
+            for control, enabled in self._auto_fit_controls:
+                control.setEnabled(False)
+            return
         if trigger and getattr(self, '_calculation', None) is not None:
             for control, enabled in self._calculation_controls:
                 control.setEnabled(False)
@@ -14848,6 +14958,8 @@ Please install via 'pip install ttvfast'.
         from magnetic_cycle_controls import MagneticCycleControls
         self.magnetic_cycle_controls = MagneticCycleControls(self, lambda: fit)
         self._calculation = None
+        self._orbital_calculation = None
+        self._corner_calculation = None
         self._calculation_controls = []
         self.Stop_button.clicked.connect(self.stop_calculation)
 
@@ -15427,6 +15539,8 @@ Please install via 'pip install ttvfast'.
 
 
 
+        self.relative_astrometry_parallax.editingFinished.connect(self.read_ast)
+        self.relative_astrometry_parallax.editingFinished.connect(self.update_ast_plots_img)
         self.buttonGroup_ast_data.buttonClicked.connect(self.showDialog_ast_input_file)
         self.buttonGroup_ast_data_2.buttonClicked.connect(self.showDialog_ast_input_file_2)        
         self.buttonGroup_ast_data_3.buttonClicked.connect(self.showDialog_ast_input_file_3)                
@@ -15461,7 +15575,13 @@ Please install via 'pip install ttvfast'.
         self.ast_pl_combo()
         self.ast_comboBox_pl.activated.connect(lambda: self.update_ast_pl_index(o_c =False))
         self.ast_o_c_comboBox_pl.activated.connect(lambda: self.update_ast_pl_index(o_c =True))
-        self.ast_comboBox_pl_hipp_gaia.activated.connect(lambda: self.update_ast_pl_index(o_c =True))
+        self.ast_comboBox_pl_hipp_gaia.activated.connect(self.update_ast_plots)
+
+        for prefix in ('ast_img', 'ast_img_plain'):
+            coordinate_control = getattr(self, prefix + '_use_plot_ra_dec')
+            ra_control = getattr(self, prefix + '_plot_ra')
+            coordinate_control.toggled.connect(self.update_ast_plots)
+            ra_control.toggled.connect(self.update_ast_plots)
 
         self.ast_plot_cross_hair.stateChanged.connect(self.update_ast_plots)
         self.ast_o_c_plot_cross_hair.stateChanged.connect(self.update_ast_plots)
@@ -15472,7 +15592,6 @@ Please install via 'pip install ttvfast'.
         self.ast_phase_slider.valueChanged.connect(self.update_ast_plots)
         self.ast_phase_planet.currentIndexChanged.connect(self.update_ast_plots)
         self.ast_use_plot_ra_dec.stateChanged.connect(self.update_ast_plots)         
-        self.ast_o_c.stateChanged.connect(self.update_ast_plots) 
 
         self.radioButton_astrometry_cartesian.toggled.connect(self.set_astrometric_mode)
         self.use_ast_radial_velocity.toggled.connect(self.update_ast_use)
@@ -15480,6 +15599,7 @@ Please install via 'pip install ttvfast'.
         #self.ast_apply_mean_period.stateChanged.connect(self.update_ast_plots)
 
         #self.ast_subtract_mean.stateChanged.connect(self.update_ast_plots)
+        self.ast_img_lock_aspect.toggled.connect(self.update_ast_plots)
         self.ast_plot_autorange.stateChanged.connect(self.update_ast_plots)
         self.ast_legend.stateChanged.connect(self.update_ast_plots)
 

@@ -132,7 +132,7 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     logical :: optimizing
     real(8),intent(in) :: initial(npar),lower(nfree),upper(nfree),scale(nfree),packed(npack)
     real(8),intent(in) :: data(nobs,4),sample_time(nsample),settings(8)
-    real(8),intent(out) :: parameters(npar),models(nobs),variances(nobs),loglik,components(5)
+    real(8),intent(out) :: parameters(npar),models(nobs),variances(nobs),loglik,components(6)
     real(8),intent(out) :: covariance(nfree,nfree),errors(nfree)
     integer(8),intent(out) :: diagnostics(9)
     integer,intent(out) :: final_event_count(npl)
@@ -170,13 +170,13 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     covariance=nanval;errors=nanval;diagnostics=[integer(8) :: 2,0,0,1,0,0,0,0,0]
     evals=0;light_calls=0;timing_calls=0;shared_calls=0;shared_steps=0
     if(nobs<1 .or. npl<0 .or. npl>9 .or. npar<1 .or. nfree<0) return
-    if(npack/=10*npl+684 .or. method<0 .or. method>2 .or. maxiter<0) return
+    if((npack/=10*npl+684 .and. npack/=10*npl+685 .and. npack/=10*npl+686) .or. method<0 .or. method>2 .or. maxiter<0) return
     if(any(free_index<1) .or. any(free_index>npar) .or. any(map<0) .or. any(map>npar)) return
     if(any(config(10:13)<0) .or. any(config(10:13)>1)) return
     if(any(config(1:7)<0) .or. any(config(1:7)>1)) return
     if(event_capacity/=config(8)) return
     if(config(8)<1 .or. config(8)>200000 .or. config(9)<1 .or. config(9)>60) return
-    if(any(meta(:,1)<1) .or. any(meta(:,1)>5)) return
+    if(any(meta(:,1)<1) .or. any(meta(:,1)>9)) return
     if(any(meta(:,2)<1) .or. any(meta(:,2)>60)) return
     if(any(meta(:,3)<1) .or. any(meta(:,4)<1)) return
     if(any(meta(:,1)>2 .and. meta(:,3)>npl)) return
@@ -184,7 +184,7 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     if(.not.all(ieee_is_finite(data)) .or. any(data(:,3)<=0.d0)) return
     if(.not.all(ieee_is_finite(settings)) .or. .not.all(ieee_is_finite(sample_time))) return
     if(settings(2)<=0.d0 .or. settings(3)<1.d-15 .or. settings(3)>1.d-3 .or. settings(7)<=0.d0) return
-    if(any(meta(:,1)>2) .and. settings(5)<=settings(4)) return
+    if(any(meta(:,1)>=3 .and. meta(:,1)<=5) .and. settings(5)<=settings(4)) return
     if(any(ieee_is_nan(lower)) .or. any(ieee_is_nan(upper))) return
     if(any(scale<=0.d0) .or. any(lower>upper)) return
     if(.not.all(ieee_is_finite(initial)) .or. .not.all(ieee_is_finite(scale))) return
@@ -202,12 +202,12 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     if(any(ql>0.d0) .or. any(qu<0.d0)) return
     weight=1.d0
     do i=1,nobs
-        if(meta(i,1)>=3) weight(i)=dble(config(meta(i,1)+7))
+        if(meta(i,1)>=3 .and. meta(i,1)<=5) weight(i)=dble(config(meta(i,1)+7))
     enddo
     if(sum(weight)==0.d0) return
     light_valid=.false.;timing_valid=.false.;physical_key=0.d0;timing_key=0.d0;light_key=0.d0
     cached_rv=0.d0;cached_flux=1.d0;cached_parts=0.d0;cached_ma=0.d0
-    if(any(meta(:,1)>2)) allocate(cached_events(config(8),npl,4))
+    if(any(meta(:,1)>=3 .and. meta(:,1)<=5)) allocate(cached_events(config(8),npl,4))
     q=0.d0;best=q;bf=huge(1.d0)/100.d0;bestcode=0
     call objective(q,f,mu,var,code)
     if(code/=0) then
@@ -326,9 +326,10 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     components=0.d0
     do i=1,nobs
         j=meta(i,1)
-        if(j>=3) then
+        if(j>=3 .and. j<=5) then
             if(config(j+7)==0) cycle
         endif
+        if(j>=6) j=6
         components(j)=components(j)-0.5d0*((data(i,2)-mu(i))**2/var(i)+log(var(i))+ &
             1.83787706640934548356d0)
     enddo
@@ -544,8 +545,10 @@ contains
             comp(2),ll,chi(2),radii(9),parts(nobs,npl),ma(9),te(9),el(npl,6), &
             ev(max(1,config(8)),npl,4),tm(nobs),tr(nobs),tl(nobs),tb(10), &
             rsky,vsky,b,rr,rstar,depth,duration,ov1,ov2,triangle,rvtime(nobs),obs(nobs),err(nobs),cov(nobs), &
-            sorted_axis(npl),dummy(nobs),penalty
+            sorted_axis(npl),dummy(nobs),penalty,relative_east(nobs,npl),relative_north(nobs,npl), &
+            position,angle,angle_observed,parallax
         real(8) :: query_rv(nsample),query_flux(nsample),query_parts(nsample,npl)
+        logical :: physical_mass_mode
         integer :: query_kind(nsample),query_set(nsample),sample_count(nobs)
         integer :: ip,jp,kk,idx,offset,nr,nt,inds(nobs),td(nobs),tp(nobs),tn(nobs),cnt(npl), &
             permutation(npl),inverse(npl),tt,sc,n
@@ -602,7 +605,9 @@ contains
             enddo
             permutation(jp+1)=kk
         enddo
-        ! Convert mass coordinates once, retaining direct physical N-body masses.
+        ! Imaging astrometry constrains true masses even for Keplerian RVs.
+        physical_mass_mode=config(1)==1 .or. any(meta(:,1)>=6)
+        ! Convert mass coordinates once, retaining direct physical masses.
         masses=0.d0
         inner=sm
         if(settings(6)==1.d0) then
@@ -611,7 +616,7 @@ contains
                 masses(ip)=planets(kk,1)/1047.5654817267318d0
                 coeff=(2.d0*pi*1.32712440018d20/(planets(kk,2)*86400.d0))**(1.d0/3.d0)
                 kbar=coeff*masses(ip)/(inner+masses(ip))**(2.d0/3.d0)
-                if(config(1)==1) then
+                if(physical_mass_mode) then
                     kbar=kbar*abs(sin(planets(kk,6)*pi/180.d0))
                 endif
                 planets(kk,1)=kbar/sqrt(1.d0-planets(kk,3)**2)
@@ -621,7 +626,7 @@ contains
         inner=sm
         do ip=1,npl
             kk=permutation(ip);inverse(kk)=ip
-            if(settings(6)/=1.d0 .or. config(1)==0) then
+            if(settings(6)/=1.d0 .or. .not.physical_mass_mode) then
                 kbar=planets(kk,1)*sqrt(1.d0-planets(kk,3)**2)/abs(sin(planets(kk,6)*pi/180.d0))
                 coeff=(2.d0*pi*1.32712440018d20/(planets(kk,2)*86400.d0))**(1.d0/3.d0)
                 ml=0.d0;mh=max(2.d0*kbar*inner**(2.d0/3.d0)/coeff,1.d-12)
@@ -651,7 +656,8 @@ contains
                 inner=inner+masses(ip)
             enddo
         endif
-710     nr=count(meta(:,1)<=2);nt=nobs-nr
+710     nr=count(meta(:,1)<=2);nt=count(meta(:,1)>=3 .and. meta(:,1)<=5)
+        if(nr==0 .and. npl>0) cached_ma(1:npl)=modulo(sorted(:,5),360.d0)
         if(config(1)==1 .and. config(13)==1 .and. nt>0) then
             if(.not.light_valid .or. .not.timing_valid .or. any(physical_key/=v(1:10*npl+2)) &
                 .or. any(light_key/=tset(:,3:6))) then
@@ -725,7 +731,7 @@ contains
             if(config(7)==1) sorted(:,5)=cached_ma(1:npl)
         endif
         if(nt>0) then
-            inds(1:nt)=pack([(ip,ip=1,nobs)],meta(:,1)>2)
+            inds(1:nt)=pack([(ip,ip=1,nobs)],meta(:,1)>=3 .and. meta(:,1)<=5)
             td(1:nt)=meta(inds(1:nt),2);tp(1:nt)=inverse(meta(inds(1:nt),3));tn(1:nt)=meta(inds(1:nt),4)
             el=sorted(:,2:7);sorted_axis=sorted(:,8)*rs
             dummy=1.d0
@@ -778,6 +784,51 @@ contains
                 variance(kk)=data(kk,3)**2
             enddo
         endif
+        n=count(meta(:,1)>=6)
+        if(n>0) then
+            if((npack/=10*npl+685 .and. npack/=10*npl+686) .or. npl<1) return
+            parallax=v(10*npl+685)
+            inds(1:n)=pack([(ip,ip=1,nobs)],meta(:,1)>=6)
+            call relative_astrometry_model(data(inds(1:n),1),sorted(:,2:7),masses(1:npl), &
+                sorted(:,8),sm,rs,parallax,config(1),settings(2),settings(3),1000000,config(2), &
+                relative_east(1:n,:),relative_north(1:n,:),sc,n,npl)
+            if(sc/=0) then
+                istat=sc;return
+            endif
+            ! A fixed session convention, independent of enabled datasets.
+            ! Older 685-value callers retain the raw relative projection.
+            if(npack==10*npl+686) then
+                relative_east(1:n,:)=v(10*npl+686)*relative_east(1:n,:)
+                relative_north(1:n,:)=v(10*npl+686)*relative_north(1:n,:)
+            endif
+            do ip=1,n
+                kk=inds(ip);jp=inverse(meta(kk,3))
+                position=0.d0
+                select case(meta(kk,1))
+                case(6)
+                    position=relative_east(ip,jp)
+                case(7)
+                    position=relative_north(ip,jp)
+                case(8)
+                    position=sqrt(relative_east(ip,jp)**2+relative_north(ip,jp)**2)
+                case(9)
+                    if(relative_east(ip,jp)==0.d0 .and. relative_north(ip,jp)==0.d0) return
+                    angle=atan2(relative_east(ip,jp),relative_north(ip,jp))*180.d0/pi
+                    idx=meta(kk,4)
+                    if(idx<1 .or. idx>=kk) return
+                    angle_observed=data(kk,2)+data(kk,4)*data(idx,2)
+                    position=angle_observed+modulo(angle-angle_observed+180.d0,360.d0)-180.d0
+                end select
+                if(meta(kk,1)==7 .or. meta(kk,1)==9) then
+                    idx=meta(kk,4)
+                    if(idx<1 .or. idx>=kk) return
+                    ! Conditional Gaussian whitening retains the full 2-D covariance.
+                    position=position-data(kk,4)*model(idx)
+                endif
+                model(kk)=position
+                variance(kk)=data(kk,3)**2
+            enddo
+        endif
         if(any(variance<=0.d0) .or. .not.all(ieee_is_finite(model))) return
         value=0.5d0*sum(weight*((data(:,2)-model)**2/variance+log(variance)+1.83787706640934548356d0))
         value=value+penalty
@@ -810,7 +861,7 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     logical :: optimizing
     real(8),intent(in) :: initial(npar),lower(nfree),upper(nfree),scale(nfree),packed(npack)
     real(8),intent(in) :: data(nobs,4),sample_time(nsample),settings(8)
-    real(8),intent(out) :: parameters(npar),models(nobs),variances(nobs),loglik,components(5)
+    real(8),intent(out) :: parameters(npar),models(nobs),variances(nobs),loglik,components(6)
     real(8),intent(out) :: covariance(nfree,nfree),errors(nfree)
     integer(8),intent(out) :: diagnostics(9)
     integer,intent(out) :: final_event_count(npl)
@@ -823,7 +874,7 @@ end subroutine native_joint_fit
     real(8),intent(in) :: initial(npar),packed(npack),data(nobs,4),sample_time(nsample),settings(8)
     real(8),intent(out) :: loglik
     integer,intent(out) :: status
-    real(8) :: parameters(npar),models(nobs),variances(nobs),components(5),covariance(1,1),errors(1)
+    real(8) :: parameters(npar),models(nobs),variances(nobs),components(6),covariance(1,1),errors(1)
     real(8) :: events(event_capacity,npl,4),rv(nobs),flux(nobs),parts(nobs,npl),ma(npl)
     integer :: counts(npl)
     integer(8) :: diagnostics(9)

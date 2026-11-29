@@ -331,3 +331,57 @@ contains
         value=flux(1)
     end function flux_at
 end subroutine transit_event_model
+
+! Companion-minus-primary sky positions using the existing RV/transit
+! companion geometry and its angular convention.
+subroutine relative_astrometry_model(times,elements,planet_mass,axes,stellar_mass,stellar_radius, &
+        parallax,mode,step_days,tolerance,max_steps,jacobi_mode,east,north,status,nobs,npl)
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+    implicit none
+    integer,intent(in) :: nobs,npl,mode,max_steps,jacobi_mode
+    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),axes(npl)
+    real(8),intent(in) :: stellar_mass,stellar_radius,parallax,step_days,tolerance
+    real(8),intent(out) :: east(nobs,npl),north(nobs,npl)
+    integer,intent(out) :: status
+    real(8) :: geometry(nobs,npl,6),ordered_times(nobs),factor,gm(10),state(10,6),relative(10,6)
+    integer :: order(nobs),i,j,k,selected
+    east=0.d0;north=0.d0;status=1
+    if(.not.ieee_is_finite(parallax) .or. parallax<=0.d0) return
+    order=[(i,i=1,nobs)]
+    do i=2,nobs
+        selected=order(i);j=i-1
+        do while(j>=1)
+            if(times(order(j))<=times(selected)) exit
+            order(j+1)=order(j);j=j-1
+        enddo
+        order(j+1)=selected
+    enddo
+    ordered_times=times(order)
+    ! rv_transit_geometry_core already propagates companion-relative geometry
+    ! from the shared RV elements. Adding 180 degrees here reverses that
+    ! companion orbit a second time (HD 4747: north becomes +600, not -600 mas).
+    ! Keep the stored omega, node and phase unchanged at this backend boundary.
+    ! axes are already relative/Jacobi axes from the full two-body mass equation,
+    ! not the smaller stellar barycentric reflex axes. Do not rescale them twice.
+    call rv_transit_geometry_core(ordered_times,elements,planet_mass,axes,stellar_mass,stellar_radius, &
+        mode,step_days,tolerance,max_steps,jacobi_mode,geometry,status,nobs,npl)
+    if(status/=0) return
+    factor=stellar_radius*6.957d8/1.49597892d11*parallax
+    gm=0.d0;gm(1)=stellar_mass;gm(2:npl+1)=planet_mass
+    do i=1,nobs
+        state=0.d0
+        state(2:npl+1,:)=geometry(i,:,:)
+        relative=state
+        if(mode==0) then
+            ! Keplerian elements are nested Jacobi orbits; imaging is astrocentric.
+            call coord_j2h(npl+1,gm,state(:,1),state(:,2),state(:,3), &
+                state(:,4),state(:,5),state(:,6),relative(:,1),relative(:,2),relative(:,3), &
+                relative(:,4),relative(:,5),relative(:,6))
+        endif
+        do k=1,npl
+            ! Geometry x is north and y is east, as in the Thiele-Innes model.
+            east(order(i),k)=relative(k+1,2)*factor
+            north(order(i),k)=relative(k+1,1)*factor
+        enddo
+    enddo
+end subroutine relative_astrometry_model

@@ -11,8 +11,6 @@ _LOCKED_BUTTONS = {
     'calc_TLS',
     'calc_TLS_o_c',
     'adopt_tls_o_c_param',
-    'button_make_mcmc_cornerplot',
-    'button_make_nest_cornerplot',
     'remove_mcmc_samples',
     'remove_ns_samples',
 }
@@ -25,6 +23,8 @@ _DISPLAY_FIELDS = (
     'ttv_colors',
     'act_colors',
     'activity_jitter_color',
+    'mcmc_corner_plot_file',
+    'nest_corner_plot_file',
     'planet_radius_stellar_source',
     'pyqt_color_alpha_act',
     'pyqt_symbols_act',
@@ -44,15 +44,23 @@ _DISPLAY_FIELDS = (
 
 def lockable_controls(gui, controls):
     """Exclude presentation controls; leave their existing enabled state intact."""
-    roots = [getattr(gui, name, None) for name in ('plot_tabs', 'plot_options_tabs')]
+    roots = [getattr(gui, name, None) for name in (
+        'plot_tabs', 'plot_options_tabs', 'tabWidget_7', 'rv_phase_options',
+        'N_body_tab', 'dialog_select_param_cornerplot')]
+    transit_phase = getattr(gui, 'transit_phase_view', None)
+    roots.append(getattr(transit_phase, 'dialog', None))
     roots = [root for root in roots if isinstance(root, QtWidgets.QWidget)]
     locked = []
     for control in controls:
+        if getattr(control, 'objectName', lambda: '')() in (
+                'button_orb_evol', 'run_orb_evol_arbitary', 'More_info'):
+            continue
         if isinstance(control, QtWidgets.QMenuBar):
-            # Display/export/help menus stay usable; session/data edits do not.
+            # Keep menus usable while the worker fits its private snapshot.
             locked.extend(action.menu() for action in control.actions()
                           if action.menu() is not None
-                          and action.menu().objectName() not in ('menuview','menuHelp','menuSettings'))
+                          and action.menu().objectName() not in (
+                              'menuRVmod', 'menuEdit', 'menuview', 'menuHelp', 'menuSettings'))
             continue
         if isinstance(control, QtWidgets.QWidget):
             in_plot = any((root is control or root.isAncestorOf(control) for root in roots))
@@ -62,6 +70,18 @@ def lockable_controls(gui, controls):
                 if locked_parent is None or locked_parent.objectName() not in _LOCKED_BUTTONS:
                     continue
         locked.append(control)
+    # Auto fit publishes intermediate models, whose synchronization may enable
+    # individual editors. Lock their scientific pages as well so they remain
+    # unavailable throughout the run, without disabling the independent tabs.
+    parameters = getattr(gui, 'param_tabs', None)
+    if isinstance(parameters, QtWidgets.QTabWidget):
+        for index in range(parameters.count()):
+            page = parameters.widget(index)
+            if page.objectName() not in ('N_body_tab', 'plot_options_tabs'):
+                locked.append(page)
+    data = getattr(gui, 'tabWidget_data_section', None)
+    if isinstance(data, QtWidgets.QWidget):
+        locked.append(data)
     return locked
 
 
@@ -70,3 +90,24 @@ def preserve_display_settings(source, result):
     for name in _DISPLAY_FIELDS:
         if hasattr(source, name):
             setattr(result, name, copy.deepcopy(getattr(source, name)))
+    for name in ('mcmc_sampler', 'ns_sampler'):
+        previous_sampler = getattr(source, name, None)
+        fitted_sampler = getattr(result, name, None)
+        if hasattr(previous_sampler, 'lbf') and hasattr(fitted_sampler, 'lbf'):
+            fitted_sampler.lbf = copy.deepcopy(previous_sampler.lbf)
+    # Simulations run independently of inference. Keep their inputs and cached
+    # results when adopting a fit that started before the simulation finished.
+    for name in vars(source):
+        if (name.startswith(('evol_', 'nbody_', 'rebound_'))
+                or name.endswith('_arb')
+                or name in ('swift_evol', 'phase_period_source', 'pl_arb_test',
+                            'pl_arb_use', 'arb_st_mass', 'GR_step')):
+            setattr(result, name, copy.deepcopy(getattr(source, name)))
+
+
+def adopt_orbital_results(source, result):
+    """Publish integration histories without replacing fitted parameters."""
+    for name in vars(result):
+        if (name.startswith(('evol_', 'rebound_'))
+                or name in ('swift_evol', 'phase_period_source', 'pl_arb_test')):
+            setattr(source, name, getattr(result, name))

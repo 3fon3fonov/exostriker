@@ -130,12 +130,14 @@ class PlotMirror(QtCore.QObject):
     """Debounced one-way refresh; pan/zoom in the copy never edits its source."""
     statusChanged = QtCore.pyqtSignal(str)
     refreshed = QtCore.pyqtSignal()
+    refreshing = QtCore.pyqtSignal()
 
     def __init__(self, target, parent=None):
         super().__init__(parent)
         self.target = target
         self.source = None
         self.bottom_axis = None
+        self.preserve_bottom_axis = False
         self._scene = None
         self._last_range = None
         self.copies = {}
@@ -178,6 +180,7 @@ class PlotMirror(QtCore.QObject):
         self.timer.stop()
         if self.source is None:
             return
+        self.refreshing.emit()
         source, target = self.source, self.target.getPlotItem()
         source_view = source.getViewBox()
         # Hidden tabs may not have painted since their data changed. Complete
@@ -200,7 +203,8 @@ class PlotMirror(QtCore.QObject):
         target.ctrl.subtractMeanCheck.setChecked(source.ctrl.subtractMeanCheck.isChecked())
         for name in ('left', 'bottom', 'right', 'top'):
             original = source.getAxis(name)
-            if name == 'bottom' and not original.labelText and self.bottom_axis is not None:
+            if (name == 'bottom' and not self.preserve_bottom_axis
+                    and not original.labelText and self.bottom_axis is not None):
                 original = self.bottom_axis
             axis = target.getAxis(name)
             axis.setLabel(original.labelText, units=original.labelUnits,
@@ -210,7 +214,13 @@ class PlotMirror(QtCore.QObject):
             axis.setStyle(**style)
             axis.setGrid(original.grid)
             axis.setPen(QtGui.QPen(original.pen()))
+            axis.setTickPen(QtGui.QPen(original.tickPen()))
             axis.setTextPen(QtGui.QPen(original.textPen()))
+            # Axes can override PlotItem's log mode and automatic tick spacing.
+            # Preserve those choices on all four sides of the mirror.
+            axis.setLogMode(original.logMode)
+            axis.setTickDensity(original._tickDensity)
+            axis.setTickSpacing(levels=display_copy(original._tickSpacing))
             # Disabling SI prefixes in this bundled pg version still computes
             # a prefix once from the old range. Copy the actual axis scale so
             # switching from BJD to small astrometric offsets keeps its units.
@@ -225,6 +235,9 @@ class PlotMirror(QtCore.QObject):
             else:
                 axis.setHeight(original.fixedHeight)
             target.showAxis(name, name in ('left', 'bottom') or original.isVisible())
+            if name == 'bottom' and self.preserve_bottom_axis:
+                target.showAxis(name, original.isVisible())
+                axis.label.setVisible(original.label.isVisible())
         title = source.titleLabel.text if source.titleLabel.isVisible() else None
         target.setTitle(title or None, **display_copy(source.titleLabel.opts))
         view = source.getViewBox()
@@ -408,6 +421,17 @@ class ExtraPlotMirror(QtCore.QObject):
         self.mirror.statusChanged.connect(self.set_status)
         self.crosshair = PlotCrosshair(self.target, self)
         self.mirror.refreshed.connect(self.crosshair.attach)
+        self.residual_target = window.graphicsView_plot_mirror_residuals
+        self.residual_mirror = PlotMirror(self.residual_target, self)
+        self.residual_crosshair = PlotCrosshair(self.residual_target, self)
+        self.residual_mirror.refreshed.connect(self.residual_crosshair.attach)
+        self.crosshair_checkbox.toggled.connect(self.residual_crosshair.set_enabled)
+        self.residual_crosshair.set_enabled(self.crosshair_checkbox.isChecked())
+        self.mirror.refreshing.connect(self.sync_residual_panel)
+        self.residual_target.hide()
+        window.gridLayout_408.setVerticalSpacing(0)
+        window.gridLayout_408.setRowStretch(0, 3)
+        window.gridLayout_408.setRowStretch(1, 1)
         self.crosshair_checkbox.toggled.connect(self.crosshair.set_enabled)
         self.crosshair.set_enabled(self.crosshair_checkbox.isChecked())
         for key, (label, getter, bottom_getter) in sources.items():
@@ -418,6 +442,33 @@ class ExtraPlotMirror(QtCore.QObject):
         self.selector.setCurrentIndex(default)
         self.selector.currentIndexChanged.connect(self.select)
         self.select(default)
+
+    def sync_residual_panel(self):
+        """Mirror the selected time-series pair with linked horizontal axes."""
+        key = self.selector.currentData()
+        bottom_getter = self.sources[key][2]
+        residual = plot_item(bottom_getter()) if bottom_getter else None
+        visible = residual is not None and residual.isVisible()
+        self.residual_target.setVisible(visible)
+        self.mirror.preserve_bottom_axis = visible
+        if not visible:
+            # A hidden widget's row still reserves space when it has stretch.
+            # Single plots must use the full height after leaving a plot pair.
+            self.window.gridLayout_408.setRowStretch(0, 1)
+            self.window.gridLayout_408.setRowStretch(1, 0)
+            self.residual_target.setXLink(None)
+            self.residual_mirror.set_source(None)
+            return
+
+        if self.residual_mirror.source is not residual:
+            self.residual_mirror.set_source(residual)
+        self.residual_target.setXLink(self.target)
+        top_height = self.mirror.source.geometry().height()
+        bottom_height = residual.geometry().height()
+        if top_height > 0 and bottom_height > 0:
+            self.window.gridLayout_408.setRowStretch(0, round(top_height))
+            self.window.gridLayout_408.setRowStretch(1, round(bottom_height))
+        self.residual_mirror.schedule()
 
     def set_status(self, text):
         self.status.setText(text)
@@ -440,5 +491,7 @@ class ExtraPlotMirror(QtCore.QObject):
                                        if widget is not None else
                                        'The original plot page is not available in the current layout')
         fallback = plot_item(bottom_getter()).getAxis('bottom') if bottom_getter else None
+        self.residual_crosshair.reset()
         self.mirror.set_source(original, fallback)
+        self.sync_residual_panel()
         self.crosshair.attach()

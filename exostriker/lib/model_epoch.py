@@ -12,6 +12,16 @@ def first_data_epoch(session):
     return first_rv if first_rv is not None else _first(getattr(session, 'tra_data_sets', {}))
 
 
+def imaging_epoch(epoch, ast_times):
+    """Keep shared orbital elements at their saved epoch when imaging is selected.
+
+    The first imaging date is a plotting/integration boundary, not a new
+    reference for an existing M0. Only an unset orbital epoch uses that date.
+    """
+    epoch = float(epoch)
+    return epoch if epoch != 0. else float(ast_times[0])
+
+
 def resolve_epoch(session, include_rv=None, include_transits=None):
     types = getattr(session, 'type_fit', {})
     rv_sets = getattr(session, 'rv_data_sets', {})

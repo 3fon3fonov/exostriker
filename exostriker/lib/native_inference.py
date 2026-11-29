@@ -22,14 +22,15 @@ def configure(session, opt):
         raise ValueError('transit_likelihood_backend must be auto, native or legacy.')
     reason = None
     from stellar_parameters import fitted_stellar, radius_mode
-    if not (session.type_fit.get('Transit') or session.type_fit.get('TTV') or fitted_stellar(session)):
+    from relative_astrometry import enabled as relative_enabled
+    if not (session.type_fit.get('Transit') or session.type_fit.get('TTV') or fitted_stellar(session) or relative_enabled(session)):
         reason = 'transit/timing likelihood is not selected'
     elif cycle_active(session):
         reason = 'deterministic magnetic cycle (Python likelihood)'
     elif session.rtg[1] or session.rtg[3]:
         reason = 'Gaussian processes'
-    elif opt['AST']:
-        reason = 'astrometry'
+    elif opt['AST'] and getattr(session, 'use_ast_hipp_gaia', False):
+        reason = 'absolute astrometry'
     elif opt['AMD_stab'] or opt['Nbody_stab']:
         reason = 'stability penalties'
     elif opt['gr_flag']:

@@ -45,10 +45,12 @@ def model_time_grid(session, epoch, *, component='rv'):
     if component not in ('rv', 'transit', 'all'):
         raise ValueError('Plotting component must be rv, transit or all.')
     ranges = {}
-    for (name, column) in (('rv_data_sets', 0), ('tra_data_sets', 0), ('ttv_data_sets', 1)):
+    for (name, column) in (('rv_data_sets', 0), ('tra_data_sets', 0), ('ttv_data_sets', 1), ('ast_data_sets', 0)):
         bounds = []
         for data in getattr(session, name, {}).values():
             if not len(data):
+                continue
+            if name == 'ast_data_sets' and (not data[6]):
                 continue
             if name == 'ttv_data_sets' and (not bool(data[4])):
                 continue
@@ -58,6 +60,7 @@ def model_time_grid(session, epoch, *, component='rv'):
                 bounds.extend((np.min(times), np.max(times)))
         ranges[name] = bounds
     rv, transit, timing = (ranges[name] for name in ('rv_data_sets', 'tra_data_sets', 'ttv_data_sets'))
+    timing = timing + ranges['ast_data_sets']
     if component == 'rv':
         bounds = rv or transit + timing
     elif component == 'transit':

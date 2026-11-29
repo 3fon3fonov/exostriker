@@ -105,7 +105,10 @@ from .standard_astrometry import standard_astrometry_iad, standard_astrometry_pl
 from .errors import Error, InputError, FittingError
 from .rv_files import rvfile, rvfile_list
 
-from .astrometry_ES import * 
+from .astrometry_ES import *
+from relative_astrometry import ast_loglik
+from absolute_astrometry import imaging_parallax, ensure_orbit_convention, absolute_omega
+from model_epoch import imaging_epoch
 
 TAU= 2.0*np.pi
 
@@ -528,7 +531,7 @@ def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=
 def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
                    stellar_mass, times, hkl, fit_results=False,
                    return_model=False, model_max=0, model_samp=1000, v_rad=0.,
-                   astrometric_cartesian=False):
+                   astrometric_cartesian=False, node_convention='legacy_stellar'):
     """Use classical or perspective likelihoods according to the selected mode."""
     hip_result = ast_loglik_hipp(
         par, vel_files, ast_files_hipp, npl, stellar_mass, times, hkl,
@@ -536,6 +539,7 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
         model_max=model_max, model_samp=model_samp, v_rad=v_rad,
         ast_files_gaia=ast_files_gaia,
         astrometric_cartesian=astrometric_cartesian,
+        node_convention=node_convention,
     )
     gaia_result = ast_loglik_gaia(
         par, vel_files, ast_files_gaia, npl, stellar_mass, times, hkl,
@@ -543,6 +547,7 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
         model_max=model_max, model_samp=model_samp, v_rad=v_rad,
         ast_files_hipp=ast_files_hipp,
         astrometric_cartesian=astrometric_cartesian,
+        node_convention=node_convention,
     )
     
     
@@ -556,7 +561,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
                     hkl, fit_results=False, return_model=False, model_max=0,
                     model_samp=1000, use_with_gaia=False, v_rad=0.0,
                     ast_files_gaia=None, plot_planet=None,
-                    astrometric_cartesian=False):
+                    astrometric_cartesian=False, node_convention='legacy_stellar'):
     """Use L_hip in Standard mode and perspective propagation in Cartesian mode.
 
     plot_planet isolates one orbit for display, preserving full-model residuals.
@@ -639,7 +644,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
         T0 = transit_tperi(par[len(vel_files)*2 +7*i+1],ecc_, om_, Ma_ ,times[0])[0] #%par[len(vel_files)*2 +7*i+1] 
 
         incl = par[len(vel_files)*2 +7*i+5]
-        Om_ = (par[len(vel_files)*2 +7*i+6] + 0.0)%360.0
+        Om_ = par[len(vel_files)*2 + 7*i + 6] % 360.0
  
 
  
@@ -653,7 +658,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
 
         pl_params.append([par[len(vel_files)*2 +7*i+1], 
                  ecc_, 
-                 np.radians(om_), 
+                 np.radians(absolute_omega(om_, node_convention)), 
                  np.radians(incl),
                  np.radians(Om_),                         
                  T0,a])
@@ -815,7 +820,8 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
 def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
                     hkl, fit_results=False, return_model=False, model_max=0,
                     model_samp=1000, v_rad=0., plot_planet=None,
-                    astrometric_cartesian=False, ast_files_hipp=None):
+                    astrometric_cartesian=False, ast_files_hipp=None,
+                    node_convention='legacy_stellar'):
     """Use L_gaia in Standard mode and perspective propagation in Cartesian mode."""
  
     loglik_ast_gaia = 0
@@ -855,7 +861,7 @@ def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
         #Ma_ = (Ma_ + 0.0)%360.0
         
         incl = par[len(vel_files)*2 +7*i+5]
-        Om_ = (par[len(vel_files)*2 +7*i+6] + 0.0)%360.0
+        Om_ = par[len(vel_files)*2 + 7*i + 6] % 360.0
  
  
         a = a_from_K_in_mas(
@@ -868,7 +874,7 @@ def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
 
         pl_params.append([par[len(vel_files)*2 +7*i+1], 
                  ecc_, 
-                 np.radians(om_), 
+                 np.radians(absolute_omega(om_, node_convention)), 
                  np.radians(incl),
                  np.radians(Om_),                         
                  T0,a])
@@ -1963,18 +1969,38 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
             npl,hkl,rtg,tra_gps,stmass,ttv_times,epoch,get_TTVs,opt,fit_results=rvmod )
 
  
-    if(opt["AST"]):
+    if opt["AST"]:
+        if opt.get("use_ast_hipp_gaia", True):
 
-        rigorous_astrometry = use_rigorous_astrometry(
-            opt.get('astrometric_cartesian', False), ast_files_hipp, ast_files_gaia,
+            rigorous_astrometry = use_rigorous_astrometry(
+                opt.get('astrometric_cartesian', False), ast_files_hipp, ast_files_gaia,
+            )
+            astrometric_velocity = velocity_from_parameters(par, opt) if rigorous_astrometry else 0.
+            astr_loglik += ast_loglik_all(
+                par, vel_files, ast_files_hipp, ast_files_gaia, npl,
+                stmass, [imaging_epoch(epoch, ast_times), *ast_times[1:]] if opt.get("use_ast_imaging") else ast_times, hkl,
+                fit_results=rvmod if rtg[0] else False,
+                v_rad=astrometric_velocity,
+                astrometric_cartesian=opt.get("astrometric_cartesian", False),
+                node_convention=opt.get("astrometric_node_convention", "legacy_stellar"),
+            )
+
+    if opt.get('AST') and opt.get('use_ast_imaging'):
+        parallax = imaging_parallax(
+            par, ast_files_hipp, ast_files_gaia,
+            opt.get('relative_astrometry_parallax', 0.),
+            opt.get('use_ast_hipp_gaia', False),
         )
-        astrometric_velocity = velocity_from_parameters(par, opt) if rigorous_astrometry else 0.
-        astr_loglik += ast_loglik_all(
-            par, vel_files, ast_files_hipp, ast_files_gaia, npl,
-            stmass, ast_times, hkl,
-            fit_results=rvmod if rtg[0] else False,
-            v_rad=astrometric_velocity,
-            astrometric_cartesian=opt.get("astrometric_cartesian", False),
+        if not np.isfinite(parallax) or parallax <= 0.:
+            return -np.inf
+        astr_loglik += ast_loglik(
+            par, vel_files, ast_files, npl, stmass,
+            [imaging_epoch(epoch, ast_times), *ast_times[1:]], hkl,
+            parallax=parallax,
+            dynamic=bool(opt.get('relative_astrometry_dynamic', False)),
+            step=opt['dt'] / 86400., tolerance=opt['eps'],
+            planet_slots=opt.get('planet_slots'),
+            node_convention=opt.get('astrometric_node_convention', 'legacy_stellar'),
         )
 
     if(opt["TTV"]):
@@ -2340,6 +2366,11 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
            "AST_files_gaia":ast_files3,                                  
            "TTV_times":obj.ttv_times,
            "AST_times":obj.ast_times,
+           "relative_astrometry_dynamic":obj.mod_dynamical,
+           "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
+           "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometric_node_convention":ensure_orbit_convention(obj),
+           "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
            "astrometric_cartesian":getattr(obj, "astrometric_cartesian", False),
            "ast_radial_velocity":getattr(obj, "ast_radial_velocity", 0.0),
            "ast_radial_velocity_index":getattr(obj, "ast_radial_velocity_index", None),
@@ -2943,15 +2974,32 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
         orbital_refresh(obj, outputfiles=[1,1,1], minimize_fortran=True, minimize_loglik=True, amoeba_starts=0, doGP=False, npoints= obj.model_npoints, eps=float(opt["eps"])/1e-13, dt=float(opt["dt"])/86400.0)
 
 
-        astr_loglik2 = ast_loglik_all(
-            par, vel_files, obj.ast_data_sets_hipp, obj.ast_data_sets_gaia,
-            obj.npl, obj.params.stellar_mass, obj.ast_times, obj.hkl,
-            fit_results=obj.fit_results,return_model=False,
-            v_rad=getattr(obj, "ast_radial_velocity", 0.0),
-            astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
-        )
+        astr_loglik2 = 0.
+        if obj.use_ast_hipp_gaia:
+            astr_loglik2 = ast_loglik_all(
+                par, vel_files, obj.ast_data_sets_hipp, obj.ast_data_sets_gaia,
+                obj.npl, obj.params.stellar_mass,
+                [imaging_epoch(epoch, obj.ast_times), *obj.ast_times[1:]] if obj.use_ast_imaging else obj.ast_times, obj.hkl,
+                fit_results=obj.fit_results,return_model=False,
+                v_rad=getattr(obj, "ast_radial_velocity", 0.0),
+                astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
+                node_convention=ensure_orbit_convention(obj),
+            )
 
- 
+        if getattr(obj, 'use_ast_imaging', False):
+            astr_loglik2 += ast_loglik(
+                par, vel_files, obj.ast_data_sets, npl, stmass,
+                [imaging_epoch(epoch, obj.ast_times), *obj.ast_times[1:]], obj.hkl,
+                parallax=imaging_parallax(
+                    par, obj.ast_data_sets_hipp, obj.ast_data_sets_gaia,
+                    obj.relative_astrometry_parallax, obj.use_ast_hipp_gaia,
+                ),
+                dynamic=obj.mod_dynamical, step=obj.time_step_model,
+                tolerance=obj.dyn_model_accuracy * 1.e-13,
+                planet_slots=obj.mcmc_planet_slots,
+                node_convention=ensure_orbit_convention(obj),
+            )
+
         if rtg[1]:
             get_RV_gps_model(obj, get_lnl=True)
 
@@ -2965,12 +3013,31 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
 
     elif obj.type_fit["RV"] == False and obj.type_fit["Transit"] == False and obj.type_fit["AST"] == True:
 
-        astr_loglik = ast_loglik_all(
-            par, vel_files, obj.ast_data_sets_hipp, obj.ast_data_sets_gaia,
-            npl, stmass, obj.ast_times, obj.hkl, return_model=False,
-            v_rad=getattr(obj, "ast_radial_velocity", 0.0),
-            astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
-        )
+        astr_loglik = 0.
+        if obj.use_ast_hipp_gaia:
+            astr_loglik = ast_loglik_all(
+                par, vel_files, obj.ast_data_sets_hipp, obj.ast_data_sets_gaia,
+                npl, stmass,
+                [imaging_epoch(epoch, obj.ast_times), *obj.ast_times[1:]] if obj.use_ast_imaging else obj.ast_times,
+                obj.hkl, return_model=False,
+                v_rad=getattr(obj, "ast_radial_velocity", 0.0),
+                astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
+                node_convention=ensure_orbit_convention(obj),
+            )
+
+        if getattr(obj, 'use_ast_imaging', False):
+            astr_loglik += ast_loglik(
+                par, vel_files, obj.ast_data_sets, npl, stmass,
+                [imaging_epoch(epoch, obj.ast_times), *obj.ast_times[1:]], obj.hkl,
+                parallax=imaging_parallax(
+                    par, obj.ast_data_sets_hipp, obj.ast_data_sets_gaia,
+                    obj.relative_astrometry_parallax, obj.use_ast_hipp_gaia,
+                ),
+                dynamic=obj.mod_dynamical, step=obj.time_step_model,
+                tolerance=obj.dyn_model_accuracy * 1.e-13,
+                planet_slots=obj.mcmc_planet_slots,
+                node_convention=ensure_orbit_convention(obj),
+            )
         obj.loglik     =  astr_loglik
  
     if any(obj.type_fit.get(kind, False) for kind in ('RV', 'AST', 'TTV')) and not obj.mod_dynamical:
@@ -3323,6 +3390,11 @@ def run_nestsamp(obj, **kwargs):
            "AST_files_gaia":ast_files3,                                
            "TTV_times":obj.ttv_times,
            "AST_times":obj.ast_times,
+           "relative_astrometry_dynamic":obj.mod_dynamical,
+           "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
+           "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometric_node_convention":ensure_orbit_convention(obj),
+           "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
            "astrometric_cartesian":getattr(obj, "astrometric_cartesian", False),
            "ast_radial_velocity":getattr(obj, "ast_radial_velocity", 0.0),
            "ast_radial_velocity_index":getattr(obj, "ast_radial_velocity_index", None),
@@ -3899,6 +3971,11 @@ def run_mcmc(obj, **kwargs):
            "AST_files_gaia":ast_files3,                                 
            "TTV_times":obj.ttv_times,
            "AST_times":obj.ast_times,
+           "relative_astrometry_dynamic":obj.mod_dynamical,
+           "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
+           "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometric_node_convention":ensure_orbit_convention(obj),
+           "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
            "astrometric_cartesian":getattr(obj, "astrometric_cartesian", False),
            "ast_radial_velocity":getattr(obj, "ast_radial_velocity", 0.0),
            "ast_radial_velocity_index":getattr(obj, "ast_radial_velocity_index", None),
@@ -4575,7 +4652,9 @@ class signal_fit(object):
         #### Astrometric #####
         
         self._absolute_astrometry_selection_version = 1
+        self.astrometric_node_convention = 'legacy_stellar'
         self.use_ast_hipp_gaia = False
+        self.relative_astrometry_parallax = 0.
         self.use_ast_imaging   = False 
         
  
@@ -5532,34 +5611,20 @@ class signal_fit(object):
         return
 
 ############################ Ast datasets ##########################################
-    def add_ast_dataset(self, name, path, ast_idset = 0, planet = 0, use = False):
- 
+    def add_ast_dataset(self, name, path, ast_idset=0, planet=1, use=False):
+        """Import relative companion positions while preserving legacy slot fields."""
+        from relative_astrometry import load_dataset, metadata
         try:
-            ast_BJD_, ast_data_x_, ast_data_x_sig_, ast_data_y_, ast_data_y_sig_ = np.genfromtxt('%s' % path, skip_header=0, unpack=True, ndmin=2, skip_footer=0, usecols=(0, 1, 2, 3, 4))
-
-
-            if len(ast_BJD_) != len(ast_data_x_) != len(ast_data_x_sig_) != len(ast_data_y_) != len(ast_data_y_sig_):
-                print("Something is wrong with your Astromtry data file! Please provide an Astromtry data file that contains: BJD  x  x_sigma  y  y_sigma ")
-                return
-
-            ast_BJD         = ast_BJD_[       np.isfinite(ast_BJD_) & np.isfinite(ast_data_x_) & np.isfinite(ast_data_y_) & np.isfinite(ast_data_x_sig_) & np.isfinite(ast_data_y_sig_)]
-            ast_data_x      = ast_data_x_[    np.isfinite(ast_BJD_) & np.isfinite(ast_data_x_) & np.isfinite(ast_data_y_) & np.isfinite(ast_data_x_sig_) & np.isfinite(ast_data_y_sig_)]
-            ast_data_x_sig  = ast_data_x_sig_[np.isfinite(ast_BJD_) & np.isfinite(ast_data_x_) & np.isfinite(ast_data_y_) & np.isfinite(ast_data_x_sig_) & np.isfinite(ast_data_y_sig_)]
-            ast_data_y      = ast_data_y_[    np.isfinite(ast_BJD_) & np.isfinite(ast_data_x_) & np.isfinite(ast_data_y_) & np.isfinite(ast_data_x_sig_) & np.isfinite(ast_data_y_sig_)]
-            ast_data_y_sig  = ast_data_y_sig_[np.isfinite(ast_BJD_) & np.isfinite(ast_data_x_) & np.isfinite(ast_data_y_) & np.isfinite(ast_data_x_sig_) & np.isfinite(ast_data_y_sig_)]
-
-            if len(ast_BJD) == 0:
-                print("Something is wrong with your Astromtry data file! Perhaps some not all entries are numeric? Please provide a Astromtry data file that contains: BJD  x  x_sigma  y  y_sigma")
-                return
-        except:
-            print("Something is wrong with your Astromtry data file! Please provide a Astromtry data file that contains: BJD  x  x_sigma  y  y_sigma")
+            dataset = load_dataset(path, planet=planet, use=use)
+        except (OSError, ValueError) as error:
+            print('Invalid relative astrometry data: %s' % error)
             return
-
-        ast_file_name = file_from_path(path)
-        ast_data_set = np.array([ast_BJD,ast_data_x,ast_data_x_sig,ast_data_y,ast_data_y_sig, planet, use, ast_file_name],dtype=object)
-
-        self.ast_data_sets[ast_idset] = ast_data_set
-        return
+        if not 0 <= ast_idset < 10:
+            raise ValueError('Relative astrometry dataset slot must be 0 through 9.')
+        self.ast_data_sets[ast_idset] = dataset
+        parallax = metadata(dataset).get('parallax_mas')
+        if parallax is not None:
+            self.relative_astrometry_parallax = parallax
 
 
     def remove_ast_dataset(self, ast_idset):
@@ -5666,6 +5731,25 @@ class signal_fit(object):
             return
 
 
+
+        # Hipparcos Java-tool SRES <= 0 flags rejected transits. Exclude
+        # those observations, rather than treating their errors as positive.
+        # Non-finite residuals/errors still reach the strict validation below.
+        rejected = np.isfinite(A9) & (A9 <= 0.)
+        rejected_count = int(np.count_nonzero(rejected))
+        if rejected_count:
+            accepted = ~rejected
+            OrbNum = OrbNum[accepted]
+            HipEpoch = HipEpoch[accepted]
+            A5 = A5[accepted]
+            A3 = A3[accepted]
+            A4 = A4[accepted]
+            A8 = A8[accepted]
+            A9 = A9[accepted]
+            print('Hipparcos: excluded %d rejected observation(s) with SRES <= 0; '
+                  '%d observation(s) remain.' % (rejected_count, len(HipEpoch)))
+            if len(HipEpoch) == 0:
+                raise ValueError('Hipparcos file has no accepted observations after SRES rejection')
 
         A6=A3*HipEpoch
         A7=A4*HipEpoch
@@ -6833,6 +6917,18 @@ class signal_fit(object):
             raise ValueError('Fortran minimizer stages require RV fitting without a GP')
         if not options.get('outputfiles', [1, 1, 1])[1]:
             raise ValueError('Fortran minimizer stages require fitted parameter output')
+        if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
+            run_SciPyOp(self)
+            self.flag = 0 if self.bound_error else 1
+            return self.flag if return_flag else None
+
+        from relative_astrometry import enabled as relative_enabled
+        if relative_enabled(self) and not getattr(self, '_relative_model_refresh', False):
+            if options.get('minimize_fortran', True):
+                self.fit_native()
+                self.flag = 1
+                return 1 if return_flag else None
         from stellar_parameters import fitted_stellar
         if fitted_stellar(self):
             self.fit_native()
@@ -6886,6 +6982,18 @@ class signal_fit(object):
 
         from mass_parameterization import sync_amplitudes
         sync_amplitudes(self)
+        if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
+            run_SciPyOp(self)
+            self.flag = 0 if self.bound_error else 1
+            return self.flag if return_flag else None
+
+        from relative_astrometry import enabled as relative_enabled
+        if relative_enabled(self) and not getattr(self, '_relative_model_refresh', False):
+            if minimize_fortran:
+                self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
+                self.flag = 1
+                return 1 if return_flag else None
         from stellar_parameters import fitted_stellar
         if minimize_fortran and fitted_stellar(self):
             self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
@@ -7169,6 +7277,7 @@ class signal_fit(object):
         '''Prepare bounds and par array needed for the MCMC'''
         from absolute_astrometry import ensure_dataset_selection
         ensure_dataset_selection(self)
+        ensure_orbit_convention(self)
 
         ensure_dilution_parameters(self)
         from stellar_density import ensure_density_settings, density_limits
