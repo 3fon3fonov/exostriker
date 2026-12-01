@@ -547,6 +547,12 @@ def prepare(
         inactive.update([*range(2 * nd), 2 * nd + 7 * n, 2 * nd + 7 * n + 1])
     if not haslc:
         inactive.update(mapping[off + 124:off + 664][mapping[off + 124:off + 664] > 0] - 1)
+        # Unused light-curve profiles must not constrain an RV/timing fit.
+        laws[:] = LD_LAWS['uniform']
+        for dataset in range(60):
+            coefficients = off + 126 + 9 * dataset
+            pv[coefficients:coefficients + 4] = 0.
+            mapping[coefficients:coefficients + 4] = 0
         # LD grouping can pack fewer entries than this upper bound; explicitly
         # preserve anything mapped into timing metadata, then remove unused maps.
     if n == 0:

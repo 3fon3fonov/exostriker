@@ -23,7 +23,11 @@ def configure(session, opt):
     reason = None
     from stellar_parameters import fitted_stellar, radius_mode
     from relative_astrometry import enabled as relative_enabled
-    if not (session.type_fit.get('Transit') or session.type_fit.get('TTV') or fitted_stellar(session) or relative_enabled(session)):
+    from native_model_results import rv_only_model
+    rv_only = rv_only_model(session) and not session.type_fit.get('AST', False)
+    if rv_only:
+        reason = 'RV-only likelihood uses the RV backend'
+    elif not (session.type_fit.get('Transit') or session.type_fit.get('TTV') or fitted_stellar(session) or relative_enabled(session)):
         reason = 'transit/timing likelihood is not selected'
     elif cycle_active(session):
         reason = 'deterministic magnetic cycle (Python likelihood)'
@@ -46,7 +50,7 @@ def configure(session, opt):
     if reason is None:
         from native_joint_fit import unsupported_reason
         reason = unsupported_reason(session)
-    if backend == 'native' and reason:
+    if backend == 'native' and reason and not rv_only:
         raise ValueError('Native inference does not support ' + reason + '.')
     enabled = backend != 'legacy' and reason is None
     session.likelihood_backend_used = 'native' if enabled else 'legacy'
@@ -54,7 +58,7 @@ def configure(session, opt):
     opt['native_context'] = None
     opt['native_joint_problem'] = None
     if not enabled:
-        if radius_mode(session):
+        if radius_mode(session) and not rv_only:
             raise ValueError('Stellar mass/radius geometry requires the native joint likelihood: ' + session.likelihood_backend_reason)
         return
     names = (
@@ -327,13 +331,27 @@ def publish_results(obj, par, opt, tr_model, errors, free_indices):
     times = np.r_[shared_t, rich_t]
     labels = np.r_[shared_d, rich_d]
     if npl:
+        display_options = dict(numerical)
+        if not s.type_fit.get('Transit', False) and not s.type_fit.get('TTV', False):
+            def rv_display(planets, times, **model_options):
+                """Use the RV-only native path without evaluating occultations."""
+                from native_likelihood import evaluate_likelihood
+                return evaluate_likelihood(
+                    planets, times, np.zeros(len(times)), np.ones(len(times)),
+                    kind='rv', **model_options,
+                )
+
+            display_options['_evaluator'] = rv_display
+            display_options['limb_dark'] = ['uniform'] * 60
+            display_options['coefficients'] = np.zeros((60, 4))
+            display_options['radius_ratio'] = np.zeros(npl)
         dense = from_session(
             s,
             times,
             dataset=labels,
             phase=phase,
-            _shared_nbody=shared_propagation,
-            **numerical,
+            _shared_nbody=shared_propagation and '_evaluator' not in display_options,
+            **display_options,
         )
     else:
         from native_transit_model import TransitRVModel

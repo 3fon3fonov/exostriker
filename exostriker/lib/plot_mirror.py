@@ -490,7 +490,8 @@ class ExtraPlotMirror(QtCore.QObject):
         self.original_button.setToolTip('Show the selected source plot in the left panel'
                                        if widget is not None else
                                        'The original plot page is not available in the current layout')
-        fallback = plot_item(bottom_getter()).getAxis('bottom') if bottom_getter else None
+        residual = plot_item(bottom_getter()) if bottom_getter else None
+        fallback = residual.getAxis('bottom') if residual is not None else None
         self.residual_crosshair.reset()
         self.mirror.set_source(original, fallback)
         self.sync_residual_panel()

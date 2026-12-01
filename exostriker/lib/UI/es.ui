@@ -89147,7 +89147,7 @@
         <property name="verticalSpacing">
          <number>4</number>
         </property>
-        <item row="25" column="0">
+        <item row="26" column="0">
          <widget class="QPushButton" name="button_init_fit">
           <property name="minimumSize">
            <size>
@@ -89206,7 +89206,7 @@
           </property>
          </widget>
         </item>
-        <item row="15" column="0" colspan="2">
+        <item row="16" column="0" colspan="2">
          <widget class="QPushButton" name="More_info">
           <property name="minimumSize">
            <size>
@@ -89259,7 +89259,7 @@
           </property>
          </widget>
         </item>
-        <item row="27" column="0">
+        <item row="28" column="0">
          <widget class="QPushButton" name="button_orb_evol">
           <property name="minimumSize">
            <size>
@@ -89294,7 +89294,7 @@
           </property>
          </widget>
         </item>
-        <item row="27" column="1">
+        <item row="28" column="1">
          <widget class="QPushButton" name="button_auto_fit">
           <property name="minimumSize">
            <size>
@@ -89322,7 +89322,7 @@
           </property>
          </widget>
         </item>
-        <item row="13" column="0">
+        <item row="14" column="0">
          <widget class="QLabel" name="label_340">
           <property name="text">
            <string/>
@@ -89354,7 +89354,7 @@
           </property>
          </widget>
         </item>
-        <item row="11" column="0" colspan="2">
+        <item row="12" column="0" colspan="2">
          <widget class="Line" name="line_31">
           <property name="orientation">
            <enum>Qt::Horizontal</enum>
@@ -89430,7 +89430,7 @@
           </property>
          </widget>
         </item>
-        <item row="26" column="1">
+        <item row="27" column="1">
          <widget class="QPushButton" name="button_nest_samp">
           <property name="minimumSize">
            <size>
@@ -89459,7 +89459,7 @@
           </property>
          </widget>
         </item>
-        <item row="26" column="0">
+        <item row="27" column="0">
          <widget class="QPushButton" name="button_MCMC">
           <property name="minimumSize">
            <size>
@@ -89521,7 +89521,7 @@
           </property>
          </widget>
         </item>
-        <item row="20" column="0" colspan="2">
+        <item row="21" column="0" colspan="2">
          <widget class="QLabel" name="label_2">
           <property name="minimumSize">
            <size>
@@ -89565,7 +89565,7 @@
           </property>
          </widget>
         </item>
-        <item row="9" column="1">
+        <item row="10" column="1">
          <widget class="QLabel" name="value_BIC">
           <property name="maximumSize">
            <size>
@@ -89621,7 +89621,7 @@
           </property>
          </widget>
         </item>
-        <item row="9" column="0">
+        <item row="10" column="0">
          <widget class="QLabel" name="label_367">
           <property name="minimumSize">
            <size>
@@ -89652,7 +89652,7 @@
           </property>
          </widget>
         </item>
-        <item row="10" column="1">
+        <item row="11" column="1">
          <widget class="QLabel" name="value_AIC">
           <property name="maximumSize">
            <size>
@@ -89677,7 +89677,7 @@
           </property>
          </widget>
         </item>
-        <item row="21" column="1">
+        <item row="22" column="1">
          <widget class="QRadioButton" name="radioButton_Keplerian">
           <property name="minimumSize">
            <size>
@@ -89711,7 +89711,7 @@
           </attribute>
          </widget>
         </item>
-        <item row="12" column="1">
+        <item row="13" column="1">
          <widget class="QLabel" name="AMD_led">
           <property name="minimumSize">
            <size>
@@ -89739,7 +89739,7 @@
           </property>
          </widget>
         </item>
-        <item row="19" column="0">
+        <item row="20" column="0">
          <widget class="QRadioButton" name="amoeba_radio_button">
           <property name="enabled">
            <bool>false</bool>
@@ -89801,7 +89801,7 @@
           </property>
          </widget>
         </item>
-        <item row="22" column="0">
+        <item row="23" column="0">
          <spacer name="verticalSpacer_178">
           <property name="orientation">
            <enum>Qt::Vertical</enum>
@@ -89817,7 +89817,7 @@
           </property>
          </spacer>
         </item>
-        <item row="10" column="0">
+        <item row="11" column="0">
          <widget class="QLabel" name="label_368">
           <property name="minimumSize">
            <size>
@@ -89848,7 +89848,7 @@
           </property>
          </widget>
         </item>
-        <item row="25" column="1">
+        <item row="26" column="1">
          <widget class="QPushButton" name="button_fit">
           <property name="minimumSize">
            <size>
@@ -89904,7 +89904,7 @@
           </property>
          </widget>
         </item>
-        <item row="18" column="0" colspan="2">
+        <item row="19" column="0" colspan="2">
          <widget class="QLabel" name="label">
           <property name="font">
            <font>
@@ -89926,7 +89926,7 @@
           </property>
          </widget>
         </item>
-        <item row="16" column="0">
+        <item row="17" column="0">
          <spacer name="verticalSpacer_107">
           <property name="orientation">
            <enum>Qt::Vertical</enum>
@@ -89942,7 +89942,7 @@
           </property>
          </spacer>
         </item>
-        <item row="21" column="0">
+        <item row="22" column="0">
          <widget class="QRadioButton" name="radioButton_Dynamical">
           <property name="minimumSize">
            <size>
@@ -89976,7 +89976,7 @@
           </attribute>
          </widget>
         </item>
-        <item row="12" column="0">
+        <item row="13" column="0">
          <widget class="QLabel" name="label_370">
           <property name="enabled">
            <bool>true</bool>
@@ -90010,7 +90010,7 @@
           </property>
          </widget>
         </item>
-        <item row="14" column="0" colspan="2">
+        <item row="15" column="0" colspan="2">
          <spacer name="verticalSpacer_43">
           <property name="orientation">
            <enum>Qt::Vertical</enum>
@@ -90023,7 +90023,7 @@
           </property>
          </spacer>
         </item>
-        <item row="19" column="1">
+        <item row="20" column="1">
          <widget class="QRadioButton" name="lm_radio_button">
           <property name="enabled">
            <bool>false</bool>
@@ -90091,7 +90091,7 @@
           </property>
          </widget>
         </item>
-        <item row="28" column="0" colspan="2">
+        <item row="29" column="0" colspan="2">
          <widget class="QPushButton" name="Stop_button">
           <property name="enabled">
            <bool>false</bool>
@@ -90102,6 +90102,21 @@
           <property name="text">
            <string>Stop</string>
           </property>
+         </widget>
+        </item>
+        <item row="9" column="0">
+         <widget class="QLabel" name="label_logposterior">
+          <property name="font"><font><pointsize>9</pointsize></font></property>
+          <property name="toolTip"><string>Data log likelihood plus the joint log prior, using the same priors and bounds as the optimizer. AIC and BIC use the data likelihood alone.</string></property>
+          <property name="text"><string>lnL + ln prior</string></property>
+         </widget>
+        </item>
+        <item row="9" column="1">
+         <widget class="QLabel" name="value_logposterior">
+          <property name="font"><font><pointsize>9</pointsize></font></property>
+          <property name="toolTip"><string>Log likelihood plus log prior at the current session parameters.</string></property>
+          <property name="text"><string>n.a.</string></property>
+          <property name="textInteractionFlags"><set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByMouse</set></property>
          </widget>
         </item>
        </layout>

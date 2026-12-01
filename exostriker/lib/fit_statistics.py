@@ -180,6 +180,21 @@ def gaussian_statistics(loglik, errors):
     return dict(lnL=loglik, N=len(errors), chi2=max(0.0, chi2))
 
 
+def prior_statistics(fit, backend, prepared=None, loglik=None):
+    """Evaluate the optimizer's joint prior at the current session parameters."""
+    if prepared is None:
+        prepared = copy.deepcopy(fit)
+        prepared.prepare_for_mcmc(rtg=prepared.rtg)
+    import numpy as np
+    priors = [np.asarray(prepared.nr_pr_for_mcmc),
+              np.asarray(prepared.jeff_pr_for_mcmc)]
+    log_prior = float(backend.lnprior(
+        prepared.par_for_mcmc, np.asarray(prepared.b_for_mcmc), priors))
+    if loglik is None:
+        loglik = float(fit.loglik)
+    return {'ln_prior': log_prior, 'lnL_with_priors': loglik + log_prior}
+
+
 def collect_fit_statistics(fit, backend):
     """Read RV/transit results and evaluate TTV/astrometry at current parameters.
 
@@ -356,6 +371,11 @@ def collect_fit_statistics(fit, backend):
     if k is not None:
         total['K'] = k
     rows['Total'] = total
+    if prepared is not None and total.get('lnL') is not None:
+        try:
+            total.update(prior_statistics(fit, backend, prepared, total['lnL']))
+        except Exception as error:
+            notes.append(f'Joint prior statistics unavailable: {error}')
     total.update(information_criteria(total.get('lnL'), total.get('N'), k))
     return rows, k, notes
 
@@ -365,6 +385,9 @@ def statistics_html(rows, k, notes, qso_mode=False):
         # QSO light curves use the RV likelihood internally. Present that data
         # alone, without changing the session or the normal component report.
         data = dict(rows.get('RV', {}))
+        for field in ('ln_prior', 'lnL_with_priors'):
+            if field in rows.get('Total', {}):
+                data[field] = rows['Total'][field]
         data_k = data.get('K', k)
         data.update(information_criteria(data.get('lnL'), data.get('N'), data_k))
         if data_k is not None:
@@ -372,17 +395,20 @@ def statistics_html(rows, k, notes, qso_mode=False):
         rows = {'Data': data}
     def value(row, field):
         number = row.get(field)
+        if field in ('ln_prior', 'lnL_with_priors') and number is not None and math.isinf(number):
+            return str(number)
         if number is None or not math.isfinite(number):
             return 'n.a.'
         return str(int(number)) if field in ('N', 'K', 'DOF') else f'{number:.5f}'
-    headers = ('Component', 'lnL', 'N data', 'K', 'χ²', 'Reduced χ²', 'DOF', 'AIC', 'BIC')
+    headers = ('Component', 'lnL', 'ln prior', 'lnL + ln prior', 'N data', 'K', 'χ²', 'Reduced χ²', 'DOF', 'AIC', 'BIC')
     cells = [(name, *(value(row, field) for field in
-              ('lnL', 'N', 'K', 'chi2', 'red_chi2', 'DOF', 'AIC', 'BIC')))
+              ('lnL', 'ln_prior', 'lnL_with_priors', 'N', 'K', 'chi2', 'red_chi2', 'DOF', 'AIC', 'BIC')))
              for name, row in rows.items()]
     if qso_mode:
         text = '<h3>Fit quality</h3>' + framed_table(
             ('Data', *headers[1:]), cells, bold_last=True)
-        text += ('<p>K counts free sine-signal, offset, jitter, trend and GP parameters. '
+        text += ('<p>lnL + ln prior is the prior-inclusive objective; AIC and BIC use lnL alone.</p>'
+                 '<p>K counts free sine-signal, offset, jitter, trend and GP parameters. '
                  'DOF = N data − K. Reduced χ² is n.a. when DOF ≤ 0. '
                  'Unfitted or unavailable statistics are n.a.</p>'
                  '<p>AIC = −2 lnL + 2K; BIC = −2 lnL + K ln(N data). '
@@ -395,6 +421,9 @@ def statistics_html(rows, k, notes, qso_mode=False):
                 text += '<p>' + html.escape(note.replace('RV ', 'Data ')) + '</p>'
         return text
     text = '<h3>Fit quality by component</h3>' + framed_table(headers, cells, bold_last=True)
+    text += ('<p>ln prior and lnL + ln prior apply to the joint Total row. '
+             'Priors are not assigned to individual data components. '
+             'AIC and BIC use lnL without priors.</p>')
     text += '<p>Joint free parameters K = ' + ('n.a.' if k is None else str(k))
     text += ('. Component DOF = N component − K component (nominal diagnostic); '
              'K component counts only free parameters entering that likelihood. Shared parameters '

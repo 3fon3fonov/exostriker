@@ -84,7 +84,7 @@ from print_info_window import print_info
 from astrometric_velocity import ensure_velocity_settings, use_rigorous_astrometry
 from astrometry_binning import bin_astrometry
 from astrometry_phase import astrometry_plot_times
-from fit_statistics import collect_fit_statistics, dataset_statistics_html, joint_information_criteria, statistics_html
+from fit_statistics import collect_fit_statistics, dataset_statistics_html, joint_information_criteria, prior_statistics, statistics_html
 from symbols_window import show_symbols
 from color_dialog import choose_color
 from TESS_pdc_window import pdc
@@ -358,6 +358,11 @@ class Exo_striker(QtWidgets.QMainWindow, Ui_MainWindow):
      #   self.value_reduced_chi2.setText("%.4f"%(fit.fit_results.reduced_chi2))
         #self.value_loglik.setText("%.4f"%(fit.fit_results.loglik)) 
         self.value_loglik.setText("%.4f"%(fit.loglik)) 
+        try:
+            posterior = prior_statistics(fit, rv)['lnL_with_priors']
+            self.value_logposterior.setText('%.4f' % posterior)
+        except Exception:
+            self.value_logposterior.setText('n.a.')
         criteria = joint_information_criteria(fit)
         self.value_BIC.setText("%.2f" % criteria['BIC'] if 'BIC' in criteria else 'n.a.')
         self.value_AIC.setText("%.2f" % criteria['AIC'] if 'AIC' in criteria else 'n.a.')
@@ -3462,6 +3467,15 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
             bottom = (lambda key=fallback: globals().get(key)) if fallback else None
             sources[key] = (label, getter, bottom)
         if not qso_mode:
+            def astrometry_residuals():
+                """Follow the residual toggle even while its source tab is hidden."""
+                panel = self.graphicsView_ast_hipp_gaia_residuals
+                if panel.isHidden():
+                    return None
+                return panel.getPlotItem()
+
+            label, getter, _ = sources['p_ast_hipp']
+            sources['p_ast_hipp'] = (label, getter, astrometry_residuals)
             for name, title in (('depth', 'Transit Depths'), ('duration', 'Transit Durations')):
                 top = lambda name=name: self.transit_variation_panels[name][0]
                 bottom = lambda name=name: self.transit_variation_panels[name][1]
@@ -10805,16 +10819,14 @@ Transit duration: %s d
         
         #self.tabWidget_helper.setCurrentWidget(self.tab_info)
 
-        if init == True:
-            fit.init_fit= True
-            ff = 0
-            doGP=False
-        else:
-            doGP=self.do_RV_GP.isChecked()
-            fit.init_fit= False  
+        fit.init_fit = bool(init)
+        doGP = self.do_RV_GP.isChecked()
        
         if init:
-            ff, doGP, minimize_fortran = 0, False, True
+            ff = 0
+            minimize_fortran = not doGP
+            if doGP:
+                self.check_scipy_min()
         elif self.radioButton_fortran77.isChecked() and not doGP and not getattr(fit, 'magnetic_cycle', {}).get('enabled', False):
             self.check_fortran_min()
             minimize_fortran = True

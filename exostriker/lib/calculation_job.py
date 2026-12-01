@@ -7,22 +7,36 @@ def optimize(fit, *, ff=20, m_ln=True, doGP=False, gp_kernel_id=-1,
 
     import dill
     import RV_mod as rv
-    from activity_gp import selected
     from magnetic_cycle import active as cycle_active
     if initialize is not None:
         fit.init_fit = bool(initialize)
+    types = fit.type_fit
+    rv_only = types.get('RV', False) and not any(
+        types.get(name, False) for name in ('Transit', 'TTV', 'AST')
+    )
+    from stellar_parameters import fitted_stellar
+    if rv_only and (getattr(fit, 'mass_parameterization', False) or fitted_stellar(fit)):
+        minimize_fortran = False
     if cycle_active(fit):
         minimize_fortran = False
-    if fit.rtg[1] and selected(fit):
-        # Joint activity conditioning lives in the Python likelihood, including
-        # model initialization; never route its priors to the native optimizer.
-        minimize_fortran, doGP = (False, True)
+    # GP likelihoods and their priors use SciPy, including model initialization.
+    # The GUI options must not override the GP enabled in the session.
+    if doGP or fit.rtg[1] or fit.rtg[3]:
+        minimize_fortran = False
+        doGP = bool(doGP or fit.rtg[1])
     old_errors = dill.copy(fit.param_errors.GP_params_errors)
     if minimize_fortran and (not doGP) and (not discovery):
         from native_joint_fit import has_enabled_priors
         if has_enabled_priors(fit):
-            fit.init_fit = ff == 0
-            return fit.fit_native()
+            if rv_only:
+                # Preserve priors through the established RV likelihood, without
+                # entering the joint RV/transit solver for an RV-only fit.
+                minimize_fortran = False
+                if initialize is None:
+                    fit.init_fit = ff == 0
+            else:
+                fit.init_fit = ff == 0
+                return fit.fit_native()
     options.update(doGP=doGP, kernel_id=gp_kernel_id, minimize_fortran=minimize_fortran)
     if discovery:
         fit.fitting(minimize_loglik=False, amoeba_starts=ff, **options)

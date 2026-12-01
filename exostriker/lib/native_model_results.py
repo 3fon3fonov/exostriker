@@ -18,8 +18,18 @@ def clear_transit_models(result, reason='not calculated'):
     clear_transit_data_models(result)
 
 
+def rv_only_model(session):
+    """Whether the selected fit has RVs without transit or timing observables."""
+    types = getattr(session, 'type_fit', {})
+    return types.get('RV', False) and not any(
+        types.get(name, False) for name in ('Transit', 'TTV')
+    )
+
+
 def shared_model_reason(session):
     """Retain the established RV plotter for unsupported physical models."""
+    if rv_only_model(session):
+        return 'RV-only model: transit calculation is not selected'
     if not getattr(session, 'calculate_transit_model', True):
         return 'disabled'
     if session.gr_flag:
@@ -95,7 +105,7 @@ def update_model_curves(session, **options):
     for target in targets:
         clear_transit_models(target, reason or 'not calculated')
     if reason:
-        if getattr(session, 'calculate_transit_events', False):
+        if getattr(session, 'calculate_transit_events', False) and not rv_only_model(session):
             from native_transit_events import update_transit_events
             update_transit_events(session, **options)
         return None

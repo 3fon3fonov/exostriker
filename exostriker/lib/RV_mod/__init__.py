@@ -3176,6 +3176,14 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
 
     if len(flags) != 0:
         print("Best lnL: %s"%obj.loglik)
+        # Native fits already evaluate priors in their packed parameter order.
+        native_result = opt.get('native_joint_result')
+        if native_result is not None:
+            log_prior = native_result.diagnostics['logprior']
+        else:
+            log_prior = lnprior(pp, bb, pr_nr)
+        print("ln prior: %s" % log_prior)
+        print("Best lnL + ln prior: %s" % (obj.loglik + log_prior))
         print("Best fit par.:")
 
         for j in range(len(pp)):
@@ -6931,10 +6939,18 @@ class signal_fit(object):
                 return 1 if return_flag else None
         from stellar_parameters import fitted_stellar
         if fitted_stellar(self):
+            from native_model_results import rv_only_model
+            if rv_only_model(self) and not self.type_fit.get('AST', False):
+                return self.fitting(minimize_fortran=False, return_flag=return_flag,
+                                    **{k: v for k, v in options.items() if k != 'minimize_fortran'})
             self.fit_native()
             self.flag = 1
             return 1 if return_flag else None
         if getattr(self, 'mass_parameterization', False):
+            from native_model_results import rv_only_model
+            if rv_only_model(self) and not self.type_fit.get('AST', False):
+                return self.fitting(minimize_fortran=False, return_flag=return_flag,
+                                    **{k: v for k, v in options.items() if k != 'minimize_fortran'})
             from native_joint_fit import unsupported_reason
             if unsupported_reason(self) is None:
                 self.fit_native()
@@ -6944,8 +6960,16 @@ class signal_fit(object):
 
         from native_joint_fit import has_enabled_priors
         if has_enabled_priors(self):
-            self.fit_native()
-            self.flag=1
+            types = self.type_fit
+            rv_only = types.get('RV', False) and not any(
+                types.get(name, False) for name in ('Transit', 'TTV', 'AST')
+            )
+            if rv_only:
+                run_SciPyOp(self)
+                self.flag = 0 if self.bound_error else 1
+            else:
+                self.fit_native()
+                self.flag = 1
             return self.flag if return_flag else None
         options = dict(options)
         options.pop('minimize_loglik', None)
@@ -6995,7 +7019,13 @@ class signal_fit(object):
                 self.flag = 1
                 return 1 if return_flag else None
         from stellar_parameters import fitted_stellar
-        if minimize_fortran and fitted_stellar(self):
+        from native_model_results import rv_only_model
+        if (rv_only_model(self) and not self.type_fit.get('AST', False)
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)
+                and (fitted_stellar(self) or getattr(self, 'mass_parameterization', False))):
+            minimize_fortran = False
+        if (minimize_fortran and fitted_stellar(self)
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
             self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
             self.flag = 1
             return 1 if return_flag else None
@@ -7023,7 +7053,7 @@ class signal_fit(object):
                 self.update_model_curves()
             return 0 if return_flag else None
 
-        from native_model_results import shared_model_reason, clear_transit_models
+        from native_model_results import shared_model_reason, clear_transit_models, rv_only_model
         reason = shared_model_reason(self)
         for result in (self.rvmod, self.fit_results):
             clear_transit_models(result, reason or 'not calculated')
@@ -7160,7 +7190,8 @@ class signal_fit(object):
                 self.update_model_curves(epoch=model_epoch,
                                          step=dt/86400.0 if dt > 0 else None,
                                          tolerance=eps)
-            elif bool(outputfiles[2]) and getattr(self, 'calculate_transit_events', False):
+            elif (bool(outputfiles[2]) and getattr(self, 'calculate_transit_events', False)
+                  and not rv_only_model(self)):
                 model_epoch = self.fit_results.epoch if self.epoch == 0 else self.epoch
                 self.update_transit_events(epoch=model_epoch,
                                           step=dt/86400.0 if dt > 0 else None,
