@@ -1,4 +1,4 @@
-__version__ = "0.98.2"
+__version__ = "0.98.3"
 __author__ = "Trifon Trifonov"
 
 import importlib

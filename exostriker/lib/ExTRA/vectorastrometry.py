@@ -449,7 +449,19 @@ def gaia_lpc_to_hip_lpc(xi_mas, eta_mas, c_point_gaia, c_point_hip):
     #gaia triad
     pG, qG, rG = normal_triad(phi_g, theta_g)
     #hip triad
-    pH, qH, rH = normal_triad(phi_h,theta_h)
+    # put shift here !!!
+
+    e=np.array([-0.401,-1.138,+0.335]) #+-0.004
+    M = np.array([
+    [-np.sin(theta_h)*np.cos(phi_h), -np.sin(theta_h)*np.sin(phi_h), np.cos(theta_h)],
+    [ np.sin(phi_h),               np.cos(phi_h),                0           ]
+])
+
+    s_a,s_d = M @ e
+    phi_h_c=phi_h+ s_a/(3.6e6)
+    theta_h_c=theta_h+ s_d/(3.6e6)
+
+    pH, qH, rH = normal_triad(phi_h_c,theta_h_c)
 
     #gaia lpc
     xi  = np.atleast_1d(xi_mas)  * mas_to_rad

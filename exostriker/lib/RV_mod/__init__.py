@@ -739,31 +739,31 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
             ####################
           
             
-            alpha_degh,delta_degh=cpo_hip
-            alphah=np.radians(alpha_degh)
-            deltah=np.radians(delta_degh)
+           # alpha_degh,delta_degh=cpo_hip
+           #alphah=np.radians(alpha_degh)
+           # deltah=np.radians(delta_degh)
 
-            e=np.array([-0.401,-1.138,+0.335]) #+-0.004
-            M = np.array([
-            [-np.sin(deltah)*np.cos(alphah), -np.sin(deltah)*np.sin(alphah), np.cos(deltah)],
-            [ np.sin(alphah),               np.cos(alphah),                0           ]
-            ])
+           # e=np.array([-0.401,-1.138,+0.335]) #+-0.004
+           # M = np.array([
+           # [-np.sin(deltah)*np.cos(alphah), -np.sin(deltah)*np.sin(alphah), np.cos(deltah)],
+           # [ np.sin(alphah),               np.cos(alphah),                0           ]
+           # ])
 
-            s_a,s_d = M @ e            
+           # s_a,s_d = M @ e            
             
             
-            corrected_residuals = (
-                data[-2] - data[0] * baseline_x - data[1] * baseline_y
-                - data[2] * parallax_at_data - data[0] * s_a - data[1] * s_d
-            )
+           # corrected_residuals = (
+           #     data[-2] - data[0] * baseline_x - data[1] * baseline_y
+           #     - data[2] * parallax_at_data - data[0] * s_a - data[1] * s_d
+            #)
  #    res_final=A8-(A3*xi_h+A4*eta_h)-plx_g*A5 -A3*s_a -A4*s_d  
  
             ####################
             
-           # corrected_residuals = (
-           #     data[-2] - data[0] * baseline_x - data[1] * baseline_y
-           #     - data[2] * parallax_at_data 
-           # )           
+            corrected_residuals = (
+                data[-2] - data[0] * baseline_x - data[1] * baseline_y
+                - data[2] * parallax_at_data 
+            )           
                      
             residuals = corrected_residuals - data[0] * ast_x_data - data[1] * ast_y_data
 
