@@ -451,7 +451,9 @@ def gaia_lpc_to_hip_lpc(xi_mas, eta_mas, c_point_gaia, c_point_hip):
     #hip triad
     # put shift here !!!
 
-    e=np.array([-0.401,-1.138,+0.335]) #+-0.004
+   # e=np.array([-0.401,-1.138,+0.335]) #+-0.004
+    e=np.array([-0.0,-0,0]) #+-0.004     
+    
     M = np.array([
     [-np.sin(theta_h)*np.cos(phi_h), -np.sin(theta_h)*np.sin(phi_h), np.cos(theta_h)],
     [ np.sin(phi_h),               np.cos(phi_h),                0           ]
