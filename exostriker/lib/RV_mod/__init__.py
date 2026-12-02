@@ -735,11 +735,36 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
             ast_x_data = total_x - baseline_x
             ast_y_data = total_y - baseline_y
             
+            
+            ####################
+          
+            
+            alpha_degh,delta_degh=cpo_hip
+            alphah=np.radians(alpha_degh)
+            deltah=np.radians(delta_degh)
+
+            e=np.array([-0.401,-1.138,+0.335]) #+-0.004
+            M = np.array([
+            [-np.sin(deltah)*np.cos(alphah), -np.sin(deltah)*np.sin(alphah), np.cos(deltah)],
+            [ np.sin(alphah),               np.cos(alphah),                0           ]
+            ])
+
+            s_a,s_d = M @ e            
+            
+            
             corrected_residuals = (
                 data[-2] - data[0] * baseline_x - data[1] * baseline_y
-                - data[2] * parallax_at_data
+                - data[2] * parallax_at_data - data[0] * s_a - data[1] * s_d
             )
+ #    res_final=A8-(A3*xi_h+A4*eta_h)-plx_g*A5 -A3*s_a -A4*s_d  
+ 
+            ####################
             
+           # corrected_residuals = (
+           #     data[-2] - data[0] * baseline_x - data[1] * baseline_y
+           #     - data[2] * parallax_at_data 
+           # )           
+                     
             residuals = corrected_residuals - data[0] * ast_x_data - data[1] * ast_y_data
 
             model_xi, model_eta, _, model_orbit_times = ex.propagate_lpc(
@@ -763,7 +788,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
             plot_iad = data.copy()
             plot_iad[-2] = corrected_residuals
             
-            
+
             observed = ex.hip_2d(plot_iad)
             plot_iad[-2] = residuals
             

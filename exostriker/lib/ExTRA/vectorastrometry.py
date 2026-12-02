@@ -538,6 +538,9 @@ class EpochPropagation:
         # Proper motion vector
         pmvec0 = pmra0 * p0 + pmdec0 * q0
 
+        f_t=time_factor(parallax,pmtot0sqr,pmr0,t)
+        t=f_t*t
+
         f = (1 + 2 * pmr0 * t + (pmtot0sqr + pmr0**2) * t**2) ** (-0.5)
         u = (r0 * (1 + pmr0 * t) + pmvec0 * t) * f
 

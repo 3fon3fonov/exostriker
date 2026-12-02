@@ -113,7 +113,43 @@ def extend_legacy_dataset_slots(session, defaults):
             saved_values[slot] = dill.copy(default_values[slot])
 
 
+def repair_autofit_gp_bounds(session):
+    """Restore bound pairs lost when autofitting converted a dict to a list."""
+    bounds = getattr(session, 'GP_double_sho_bounds', None)
+    if bounds is None:
+        return
+
+    keys = ('gp_sigma', 'gp_period', 'gp_Q', 'gp_dQ', 'gp_f')
+    specification = getattr(session, '_auto_gp_prior_spec', {})
+    saved_bounds = specification.get('bounds', {})
+    repaired_bounds = {}
+
+    for index in range(6):
+        try:
+            interval = bounds[index]
+        except (KeyError, IndexError, TypeError):
+            interval = None
+
+        if np.asarray(interval).shape != (2,):
+            interval = None
+            if index < len(keys):
+                key = keys[index]
+                parameter_bounds = getattr(session, key + '_bound', {})
+                if isinstance(parameter_bounds, dict):
+                    interval = parameter_bounds.get(0)
+                if interval is None:
+                    interval = saved_bounds.get(key)
+
+            if np.asarray(interval).shape != (2,):
+                interval = [0.0, 100000.0]
+
+        repaired_bounds[index] = np.array(interval, dtype=float, copy=True)
+
+    session.GP_double_sho_bounds = repaired_bounds
+
+
 def check_for_missing_instances(fit,fit_new):
+    repair_autofit_gp_bounds(fit_new)
     from absolute_astrometry import ensure_orbit_convention
     ensure_orbit_convention(fit_new)
 
