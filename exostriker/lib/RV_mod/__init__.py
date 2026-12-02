@@ -682,8 +682,8 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
         elif rigorous:
             loglik_ast_hipp -= ex.L_gaia_rigorous(
                 pl_params, correction, ast_files_hipp[slot][0],
-                cpo_reference, sss_reference, Sepoch=reference_epoch,
-                v_rad=v_rad, s=0, iad_epoch=ex.J1991(),
+                cpo_reference, sss_reference, 
+                v_rad=v_rad, s=0, Sepoch=ex.J1991()
             )
         else:
             #print("TESTTTTT  2",v_rad)        
