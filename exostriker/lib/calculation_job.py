@@ -89,6 +89,7 @@ def calculate(fit, operation, options):
         return fit
     if operation == 'mlp':
         import mlp
+        import numpy as np
         if len(fit.fit_results.rv_model.jd) <= 5:
             return fit
         residual = options.pop('residual')
@@ -99,7 +100,11 @@ def calculate(fit, operation, options):
         values = model.o_c if residual or gp else model.rvs
         if gp:
             values = values - fit.gp_model_data[0]
-        datasets = [(model.jd[fit.fit_results.idset == i], values[fit.fit_results.idset == i], model.rv_err[fit.fit_results.idset == i]) for i in range(fit.ndset)]
+        # Result IDs retain their dataset slots, which need not be contiguous.
+        datasets = []
+        for dataset_id in np.unique(fit.fit_results.idset):
+            selected = fit.fit_results.idset == dataset_id
+            datasets.append((model.jd[selected], values[selected], model.rv_err[selected]))
         fit.mlp = mlp.Gls(datasets, fast=True, verbose=False, nojit=True, norm='dlnL', **options)
         return fit
     if operation == 'tls':

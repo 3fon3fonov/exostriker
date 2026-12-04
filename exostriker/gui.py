@@ -9416,6 +9416,16 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
 ################################ Astr. files (Hipp) #####################################
 
+    def show_astrometry_periodogram(self):
+        """Open an independent read-only search of absolute epoch astrometry."""
+        from astrometry_periodogram_window import AstrometryPeriodogramWindow
+
+        if not hasattr(self, 'astrometry_periodogram_window'):
+            self.astrometry_periodogram_window = AstrometryPeriodogramWindow(self, lambda: fit)
+        self.astrometry_periodogram_window.show()
+        self.astrometry_periodogram_window.raise_()
+        self.astrometry_periodogram_window.activateWindow()
+
     def display_standard_astrometry(self, gaia):
         """Show comparison coordinates separately from catalogue offsets."""
         global fit
@@ -9927,7 +9937,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         if len(fit.fit_results.rv_model.jd) > 5:  
             
             rv_files_for_mlp = []
-            for i in range(fit.ndset):
+            for i in np.unique(fit.fit_results.idset):
                 
                 if resid == True and resid_GP == False:
                     typ = (fit.fit_results.rv_model.jd[fit.fit_results.idset==i],
@@ -12361,7 +12371,7 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         global fit
 
 
-        fit.live_points_fact = int(self.live_points.value())
+        fit.ns_nlive = int(self.ns_nlive.value())
         fit.ns_threads=int(self.nest_N_threads.value())
         fit.Dynamic_nest = self.radioButton_dyn_nest_samp.isChecked()
         fit.ns_progress = self.ns_progress.isChecked() 
@@ -12411,9 +12421,9 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
 
     def update_GUI_ns_params(self):
         global fit
-  
+        from sampling_counts import sampling_count
 
-        self.live_points.setValue(fit.live_points_fact)
+        self.ns_nlive.setValue(sampling_count(fit, 'nested'))
         self.nest_N_threads.setValue(fit.ns_threads)
         self.radioButton_dyn_nest_samp.setChecked(fit.Dynamic_nest)
         self.stop_crit.setValue(fit.stop_crit)
@@ -12576,7 +12586,7 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         #print(int(self.N_threads.value()))
 
         fit.gaussian_ball = self.init_gauss_ball.value() 
-        fit.nwalkers_fact = int(self.nwalkers_fact.value()) 
+        fit.mcmc_nwalkers = int(self.mcmc_nwalkers.value()) 
         fit.mcmc_burning_ph = self.burning_phase.value() 
         fit.mcmc_ph = self.mcmc_phase.value() 
         fit.mcmc_threads=int(self.N_threads.value())
@@ -12604,9 +12614,10 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
 
     def update_GUI_mcmc_params(self):
         global fit
+        from sampling_counts import sampling_count
  
         self.init_gauss_ball.setValue(fit.gaussian_ball) 
-        self.nwalkers_fact.setValue(fit.nwalkers_fact) 
+        self.mcmc_nwalkers.setValue(sampling_count(fit, 'mcmc')) 
         self.burning_phase.setValue(fit.mcmc_burning_ph) 
         self.mcmc_phase.setValue(fit.mcmc_ph) 
         self.N_threads.setValue(fit.mcmc_threads)
@@ -14601,6 +14612,10 @@ Please install via 'pip install ttvfast'.
         slot = next((i for i in range(9) if not fit.use_planet[i]), None)
         if slot is None:
             raise ValueError('All nine planet slots are occupied')
+        from model_epoch import resolve_epoch
+
+        # Resolve the backend's epoch=0 convention before computing the phase.
+        fit.epoch = resolve_epoch(fit)
         best = periodogram.hpstat
         phase = (360.0 * ((fit.epoch - float(best['T0'])) % best['P']) / best['P'] - 90.0) % 360.0
         fit.add_planet(best['amp'], best['P'], 0.0, 0.0, phase, 90.0, 0.0,
@@ -14617,7 +14632,8 @@ Please install via 'pip install ttvfast'.
         self.update_gui_params()
         self.update_use_from_session()
         self.update_use()
-        was_initializing = fit.init_fit
+        # Older sessions may not have the GUI initialization flag yet.
+        was_initializing = getattr(fit, 'init_fit', False)
         fit.init_fit = True
         try:
             self.optimize_fit(0, m_ln=True, auto_fit=True)
@@ -14794,6 +14810,8 @@ Please install via 'pip install ttvfast'.
     #NOT used anymore#
     def check_for_missing_instances(self,fit_new):
         global fit
+        from sampling_counts import ensure_sampling_counts
+        ensure_sampling_counts(fit_new)
 
         for iii in fit.__dict__:
             if iii not in fit_new.__dict__: 
@@ -15996,6 +16014,7 @@ Please install via 'pip install ttvfast'.
         self.ast_hipp_gaia_plot_opt_1.clicked.connect(self.change_ast_plot_opt)
         self.ast_hipp_gaia_plot_opt_2.clicked.connect(self.change_ast_plot_opt)
         self.ast_hipp_gaia_plot_opt_3.clicked.connect(self.change_ast_plot_opt)
+        self.astrometry_periodogram_button.clicked.connect(self.show_astrometry_periodogram)
         
         
         ############### Cross hair ####################

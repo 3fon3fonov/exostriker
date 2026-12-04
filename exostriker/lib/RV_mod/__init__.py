@@ -2269,7 +2269,8 @@ def report_scipy_result(obj, result, method='optimizer'):
     return finite
 
 
-def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=False, save_sampler=False, **kwargs):
+def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=False, save_sampler=False, evaluate_only=False, **kwargs):
+    """Evaluate the joint model, optionally running the configured optimizers."""
 
     start_time = time.perf_counter()
     obj.scipy_fit_diagnostics = []
@@ -2278,7 +2279,7 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
     obj.scipy_uncertainty_labels = []
     obj.scipy_uncertainty_flags = []
     obj.scipy_uncertainty_diagnostics = dict(status='disabled', message='Uncertainty calculation is disabled.', nfev=0)
-    if obj.init_fit and getattr(obj, 'SciPy_estimate_errors', False):
+    if (obj.init_fit or evaluate_only) and getattr(obj, 'SciPy_estimate_errors', False):
         obj.scipy_uncertainty_diagnostics.update(status='skipped', message='Model initialization does not estimate uncertainties.')
     rtg = obj.rtg
 
@@ -2493,7 +2494,8 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
             options2 = dict(options2, scale=suggested['scale'], offset=suggested['offset'],
                             eps=suggested['eps'])
 
-    if len(flags) == 0:
+    if evaluate_only or len(flags) == 0:
+        # Keep the free-parameter flags for evaluation, but run neither solver.
         method1 = 'TNC'
         n1 = 0
         n2 = 0
@@ -2570,7 +2572,7 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
 
     #print(pp)
     errors = [[0.0,0.0] for i in range(len(pp))]
-    if getattr(obj, 'SciPy_estimate_errors', False) and not obj.init_fit:
+    if getattr(obj, 'SciPy_estimate_errors', False) and not obj.init_fit and not evaluate_only:
         from scipy_uncertainties import numerical_uncertainties
         args = (mod, par, flags, npl, vel_files, tr_files, tr_model, tr_params,
                 epoch, stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt)
@@ -3455,7 +3457,10 @@ def run_nestsamp(obj, **kwargs):
         initiate_tansit_gps(obj)
         tra_gps = obj.tra_gps
 
-    ndim, nwalkers = len(pp), len(pp)*obj.live_points_fact
+    from sampling_counts import sampling_count, validate_sampling_count
+    ndim = len(pp)
+    nwalkers = sampling_count(obj, 'nested', ndim)
+    validate_sampling_count(nwalkers, ndim, 'nested')
 
     ################## prior TESTS ########################
 
@@ -3954,6 +3959,10 @@ def run_mcmc(obj, **kwargs):
 
     obj.prepare_for_mcmc(rtg = rtg)
     pp = obj.par_for_mcmc 
+    from sampling_counts import sampling_count, validate_sampling_count
+    ndim = len(pp)
+    nwalkers = sampling_count(obj, 'mcmc', ndim)
+    validate_sampling_count(nwalkers, ndim, 'mcmc')
     ee = obj.e_for_mcmc 
     bb = np.array(obj.b_for_mcmc)
 
@@ -4069,7 +4078,6 @@ def run_mcmc(obj, **kwargs):
 
 
 
-    ndim, nwalkers = len(pp), len(pp)*obj.nwalkers_fact
 
     from .mcmc_initialization import initialize_walkers
     
@@ -4288,6 +4296,25 @@ class AttrDict(dict):
 
 class signal_fit(object):
 
+    @property
+    def nwalkers_fact(self):
+        """Legacy dimension multiplier retained for saved sessions and scripts."""
+        return self.__dict__.get('nwalkers_fact', 10)
+
+    @nwalkers_fact.setter
+    def nwalkers_fact(self, value):
+        self.__dict__['nwalkers_fact'] = value
+        self.mcmc_nwalkers = None
+
+    @property
+    def live_points_fact(self):
+        """Legacy live-point multiplier; assigning it opts into factor mode."""
+        return self.__dict__.get('live_points_fact', 4)
+
+    @live_points_fact.setter
+    def live_points_fact(self, value):
+        self.__dict__['live_points_fact'] = value
+        self.ns_nlive = None
 
     def __init__(self, inputfile='init.init', name='session'):
 
@@ -4323,6 +4350,7 @@ class signal_fit(object):
         self.init_nest_par()
 
         self.fit_performed = False
+        self.init_fit = False
         self.model_saved=False
         self.stat_saved=False
  
@@ -5239,6 +5267,7 @@ class signal_fit(object):
     def init_mcmc_par(self):
         self.gaussian_ball = 0.0001
         self.nwalkers_fact = 10
+        self.mcmc_nwalkers = 100
 
         self.percentile_level = 68.3
 
@@ -5266,6 +5295,7 @@ class signal_fit(object):
     def init_nest_par(self):
         #self.gaussian_ball = 0.0001
         self.live_points_fact = 4
+        self.ns_nlive = 1000
         self.nest_percentile_level = 68.3
 
         self.ns_samp_method_opt = ['rwalk','slice','unif','rstagger','rslice','hslice']
@@ -5351,6 +5381,9 @@ class signal_fit(object):
         self.ndset = len([x for x in range(60) if len(self.rv_data_sets[x]) != 0])
 
         self.n_rvdata = sum([len(self.rv_data_sets[x][0]) for x in range(60) if len(self.rv_data_sets[x]) != 0])
+
+        from model_epoch import initialize_import_epoch
+        initialize_import_epoch(self)
 
         return
 
@@ -7027,13 +7060,16 @@ class signal_fit(object):
         '''
          eps, dt - accuracy and step for the integration in dynamical case, in keplerian case ignored, just given for input consistency
          which value to minimize (used for calling an appropriate fortran program)
+         amoeba_starts=0 evaluates the current model without optimization, including astrometry.
         '''
 
         from mass_parameterization import sync_amplitudes
         sync_amplitudes(self)
         if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
-            run_SciPyOp(self)
+            if amoeba_starts == 0:
+                self.model_npoints = npoints
+            run_SciPyOp(self, evaluate_only=amoeba_starts == 0)
             self.flag = 0 if self.bound_error else 1
             return self.flag if return_flag else None
 
@@ -7191,7 +7227,7 @@ class signal_fit(object):
             self = run_Fort(self,mod,minimize_loglik=minimize_loglik)
 
         else:
-            self = run_SciPyOp(self, kernel_id=kernel_id)
+            self = run_SciPyOp(self, kernel_id=kernel_id, evaluate_only=amoeba_starts == 0)
             if self.bound_error:
                 return 0 if return_flag else None
             # return_results already evaluated the final plotting models. A

@@ -1185,7 +1185,7 @@
                 <item row="0" column="1">
                  <widget class="QComboBox" name="ast_comboBox_pl_hipp_gaia"/>
                 </item>
-                <item row="0" column="8">
+                <item row="0" column="9">
                  <spacer name="horizontalSpacer_182">
                   <property name="orientation">
                    <enum>Qt::Horizontal</enum>
@@ -1250,6 +1250,12 @@
                   <property name="text">
                    <string>Go to Plot Opt.</string>
                   </property>
+                 </widget>
+                </item>
+                <item row="0" column="8">
+                 <widget class="QPushButton" name="astrometry_periodogram_button">
+                  <property name="text"><string>Peridogram</string></property>
+                  <property name="toolTip"><string>Open a separate circular likelihood periodogram for selected Hipparcos/Gaia epoch astrometry, using catalogue single-star residuals or current model O−C.</string></property>
                  </widget>
                 </item>
                </layout>
@@ -71697,7 +71703,7 @@
                    <number>2</number>
                   </property>
                   <item row="4" column="1" colspan="2">
-                   <widget class="QDoubleSpinBox" name="nwalkers_fact">
+                   <widget class="QDoubleSpinBox" name="mcmc_nwalkers">
                     <property name="enabled">
                      <bool>true</bool>
                     </property>
@@ -71711,7 +71717,7 @@
                      </font>
                     </property>
                     <property name="toolTip">
-                     <string extracomment="multithreading with emcee at the moment does not work because of the object oriented coding of RVmod. TBD."/>
+                     <string>Total ensemble walkers, independent of the number of free parameters. Requires at least twice as many walkers as free parameters.</string>
                     </property>
                     <property name="decimals">
                      <number>0</number>
@@ -71720,10 +71726,10 @@
                      <double>2.000000000000000</double>
                     </property>
                     <property name="maximum">
-                     <double>10000.000000000000000</double>
+                     <double>2147483647.000000000000000</double>
                     </property>
                     <property name="value">
-                     <double>4.000000000000000</double>
+                     <double>100.000000000000000</double>
                     </property>
                    </widget>
                   </item>
@@ -71789,7 +71795,7 @@
                      </font>
                     </property>
                     <property name="text">
-                     <string>N walkers factor [* N dim.]</string>
+                     <string>MCMC walkers</string>
                     </property>
                    </widget>
                   </item>
@@ -72694,12 +72700,12 @@
                      </font>
                     </property>
                     <property name="text">
-                     <string>Live points factor [* N dim.]</string>
+                     <string>Live points</string>
                     </property>
                    </widget>
                   </item>
                   <item row="3" column="1" colspan="2">
-                   <widget class="QDoubleSpinBox" name="live_points">
+                   <widget class="QDoubleSpinBox" name="ns_nlive">
                     <property name="enabled">
                      <bool>true</bool>
                     </property>
@@ -72713,16 +72719,19 @@
                      </font>
                     </property>
                     <property name="toolTip">
-                     <string extracomment="multithreading with emcee at the moment does not work because of the object oriented coding of RVmod. TBD."/>
+                     <string>Total live points, independent of the number of free parameters. For dynamic nested sampling this is the initial live-point count.</string>
                     </property>
                     <property name="decimals">
                      <number>0</number>
                     </property>
+                    <property name="minimum">
+                     <double>2.000000000000000</double>
+                    </property>
                     <property name="maximum">
-                     <double>10000.000000000000000</double>
+                     <double>2147483647.000000000000000</double>
                     </property>
                     <property name="value">
-                     <double>8.000000000000000</double>
+                     <double>1000.000000000000000</double>
                     </property>
                    </widget>
                   </item>

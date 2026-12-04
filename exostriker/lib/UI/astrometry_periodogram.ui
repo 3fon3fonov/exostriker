@@ -1,0 +1,473 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<ui version="4.0">
+ <class>AstrometryPeriodogram</class>
+ <widget class="QDialog" name="AstrometryPeriodogram">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>980</width>
+    <height>760</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Astrometric periodograms</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <layout class="QHBoxLayout" name="headerLayout" stretch="1,0">
+     <item>
+      <widget class="QLabel" name="description">
+       <property name="text">
+        <string>Search selected Hipparcos/Gaia scans. Existing orbits stay fixed; the session is unchanged.</string>
+       </property>
+       <property name="wordWrap">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="readme">
+       <property name="text">
+        <string>README</string>
+       </property>
+       <property name="sizePolicy">
+        <sizepolicy hsizetype="Fixed" vsizetype="Fixed">
+         <horstretch>0</horstretch>
+         <verstretch>0</verstretch>
+        </sizepolicy>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QGridLayout" name="sourceLayout">
+     <item row="0" column="0">
+      <widget class="QLabel" name="sourceLabel">
+       <property name="text">
+        <string>Residual source</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <layout class="QHBoxLayout" name="residualSourceLayout">
+       <item>
+        <widget class="QRadioButton" name="catalogue_source">
+         <property name="text">
+          <string>Catalogue</string>
+         </property>
+         <property name="toolTip">
+          <string>Subtract the nominal catalogue single-star solution, keeping any orbital signal.</string>
+         </property>
+         <property name="checked">
+          <bool>true</bool>
+         </property>
+         <attribute name="buttonGroup">
+          <string notr="true">residualSourceGroup</string>
+         </attribute>
+        </widget>
+       </item>
+       <item>
+        <widget class="QRadioButton" name="model_source">
+         <property name="text">
+          <string>Model O−C</string>
+         </property>
+         <property name="toolTip">
+          <string>Subtract the current astrometric model, including its orbits and perspective propagation.</string>
+         </property>
+         <property name="checked">
+          <bool>false</bool>
+         </property>
+         <attribute name="buttonGroup">
+          <string notr="true">residualSourceGroup</string>
+         </attribute>
+        </widget>
+       </item>
+      </layout>
+     </item>
+     <item row="0" column="1">
+      <widget class="QLabel" name="missionLabel">
+       <property name="text">
+        <string>Datasets</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="QComboBox" name="mission">
+       <item>
+        <property name="text">
+         <string>Hipparcos + Gaia</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Gaia</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Hipparcos</string>
+        </property>
+       </item>
+       <property name="toolTip">
+        <string>Only datasets selected for fitting in the session are used.</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="2">
+      <widget class="QLabel" name="baselineLabel">
+       <property name="text">
+        <string>Baseline (per dataset)</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="2">
+      <widget class="QComboBox" name="baseline">
+       <property name="toolTip">
+        <string>Linear corrections are refitted in the null model and at every trial frequency, independently for each dataset. Five-parameter corrections fit position, proper motion and parallax. Existing orbital parameters and Cartesian perspective propagation remain fixed. Separate dataset baselines can reduce sensitivity to periods longer than a mission.</string>
+       </property>
+       <item>
+        <property name="text">
+         <string>Position + motion + parallax</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Position + motion</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Position</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Fixed</string>
+        </property>
+       </item>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QGridLayout" name="gridLayout">
+     <item row="0" column="0">
+      <widget class="QLabel" name="minimumLabel">
+       <property name="text">
+        <string>Minimum period [days]</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="1">
+      <widget class="OptimizerDoubleSpinBox" name="minimum_period">
+       <property name="decimals">
+        <number>6</number>
+       </property>
+       <property name="minimum">
+        <double>0.000001</double>
+       </property>
+       <property name="maximum">
+        <double>1000000000.000000</double>
+       </property>
+       <property name="value">
+        <double>1.950000</double>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="2">
+      <widget class="QLabel" name="maximumLabel">
+       <property name="text">
+        <string>Maximum period [days]</string>
+       </property>
+      </widget>
+     </item>
+     <item row="0" column="3">
+      <widget class="OptimizerDoubleSpinBox" name="maximum_period">
+       <property name="decimals">
+        <number>6</number>
+       </property>
+       <property name="minimum">
+        <double>0.000001</double>
+       </property>
+       <property name="maximum">
+        <double>1000000000.000000</double>
+       </property>
+       <property name="value">
+        <double>10000.000000</double>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="0">
+      <widget class="QLabel" name="samplingLabel">
+       <property name="text">
+        <string>Frequency oversampling</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="1">
+      <widget class="OptimizerDoubleSpinBox" name="oversampling">
+       <property name="toolTip">
+        <string>Uniform frequency spacing ≤ 1 / (observation time span × oversampling). The window reports the number of frequencies and rejects grids above 200,000 points.</string>
+       </property>
+       <property name="decimals">
+        <number>1</number>
+       </property>
+       <property name="minimum">
+        <double>1.000000</double>
+       </property>
+       <property name="maximum">
+        <double>100.000000</double>
+       </property>
+       <property name="value">
+        <double>10.000000</double>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="2">
+      <widget class="QLabel" name="normalizationLabel">
+       <property name="text">
+        <string>Power normalization</string>
+       </property>
+      </widget>
+     </item>
+     <item row="1" column="3">
+      <widget class="QComboBox" name="normalization">
+       <item>
+        <property name="text">
+         <string>Δ ln L</string>
+        </property>
+       </item>
+       <item>
+        <property name="text">
+         <string>Δ χ² / χ² baseline</string>
+        </property>
+       </item>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="displayLayout">
+     <item>
+      <widget class="QLabel" name="displaySearchLabel">
+       <property name="text">
+        <string>Display:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="combined_search">
+       <property name="text">
+        <string>Combined</string>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+       <property name="toolTip">
+        <string>Scan-projected searches on the same measurements; coordinate powers are not additive.</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">searchGroup</string>
+       </attribute>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="ra_search">
+       <property name="text">
+        <string>RA</string>
+       </property>
+       <property name="checked">
+        <bool>false</bool>
+       </property>
+       <property name="toolTip">
+        <string>Scan-projected searches on the same measurements; coordinate powers are not additive.</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">searchGroup</string>
+       </attribute>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="dec_search">
+       <property name="text">
+        <string>Dec</string>
+       </property>
+       <property name="checked">
+        <bool>false</bool>
+       </property>
+       <property name="toolTip">
+        <string>Scan-projected searches on the same measurements; coordinate powers are not additive.</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">searchGroup</string>
+       </attribute>
+      </widget>
+     </item>
+     <item>
+      <widget class="QRadioButton" name="all_searches">
+       <property name="text">
+        <string>All three</string>
+       </property>
+       <property name="toolTip">
+        <string>Overlay Combined, RA-only and Dec-only searches. The peak marker and FAP reference lines refer to Combined; separate FAP bounds appear below.</string>
+       </property>
+       <attribute name="buttonGroup">
+        <string notr="true">searchGroup</string>
+       </attribute>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="show_fap">
+       <property name="text">
+        <string>FAP bounds</string>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+       <property name="toolTip">
+        <string>Conservative 10%, 1% and 0.1% global FAP upper-bound levels for this frequency grid. Assumes independent Gaussian errors and fixed session orbits; bounds can be loose on oversampled grids.</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="show_window">
+       <property name="text">
+        <string>Sampling window</string>
+       </property>
+       <property name="checked">
+        <bool>false</bool>
+       </property>
+       <property name="toolTip">
+        <string>Weighted temporal spectral window, |Σ w exp(2πift)|² / (Σ w)². This diagnoses temporal aliases; it does not include scan-angle or baseline effects.</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QCheckBox" name="log_period">
+       <property name="text">
+        <string>Log period</string>
+       </property>
+       <property name="checked">
+        <bool>true</bool>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="PlotWidget" name="power_plot">
+     <property name="minimumSize">
+      <size>
+       <width>400</width>
+       <height>220</height>
+      </size>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="PlotWidget" name="window_plot">
+     <property name="minimumSize">
+      <size>
+       <width>400</width>
+       <height>100</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>16777215</width>
+       <height>160</height>
+      </size>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="result_info">
+     <property name="text">
+      <string>Choose the residual source and press Run. Minimum period defaults to 1.95 days; maximum period and oversampling initially follow the RV GLS controls.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="textInteractionFlags">
+      <set>Qt::TextSelectableByMouse</set>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="method_info">
+     <property name="text">
+      <string>Circular sky-motion search with scan directions and per-dataset baseline corrections. See README for the paper.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonLayout">
+     <item>
+      <widget class="QPushButton" name="run">
+       <property name="text">
+        <string>Run periodogram</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="cancel">
+       <property name="text">
+        <string>Cancel</string>
+       </property>
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QProgressBar" name="progress">
+       <property name="value">
+        <number>0</number>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="export">
+       <property name="text">
+        <string>Export CSV…</string>
+       </property>
+       <property name="enabled">
+        <bool>false</bool>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="close">
+       <property name="text">
+        <string>Close</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>PlotWidget</class>
+   <extends>QGraphicsView</extends>
+   <header>pyqtgraph</header>
+  </customwidget>
+  <customwidget>
+   <class>OptimizerDoubleSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>optimizer_spinbox</header>
+  </customwidget>
+ </customwidgets>
+ <resources />
+ <connections />
+ <buttongroups>
+  <buttongroup name="residualSourceGroup" />
+  <buttongroup name="searchGroup" />
+ </buttongroups>
+</ui>

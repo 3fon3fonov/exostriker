@@ -149,6 +149,8 @@ def repair_autofit_gp_bounds(session):
 
 
 def check_for_missing_instances(fit,fit_new):
+    from sampling_counts import ensure_sampling_counts
+    ensure_sampling_counts(fit_new)
     repair_autofit_gp_bounds(fit_new)
     from absolute_astrometry import ensure_orbit_convention
     ensure_orbit_convention(fit_new)

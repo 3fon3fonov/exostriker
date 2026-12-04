@@ -1,0 +1,50 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<ui version="4.0">
+ <class>AstrometryPeriodogramReadme</class>
+ <widget class="QDialog" name="AstrometryPeriodogramReadme">
+  <property name="windowTitle">
+   <string>Astrometric periodograms — Readme</string>
+  </property>
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>620</width>
+    <height>280</height>
+   </rect>
+  </property>
+  <layout class="QVBoxLayout" name="layout">
+   <item>
+    <widget class="QTextBrowser" name="instructions">
+     <property name="openExternalLinks">
+      <bool>true</bool>
+     </property>
+     <property name="html">
+      <string>&lt;html&gt;&lt;body&gt;
+&lt;p&gt;&lt;b&gt;Astrometric periodogram&lt;/b&gt;&lt;/p&gt;
+&lt;p&gt;Circular sky-motion search using scan directions and measurement uncertainties, with the selected baseline corrections refitted per dataset. Existing orbits remain fixed; the session is unchanged.&lt;/p&gt;
+&lt;p&gt;Method: &lt;a href="https://arxiv.org/abs/2209.13992"&gt;Delisle &amp;amp; Ségransan (2022), A&amp;amp;A 667, A172&lt;/a&gt;, &lt;i&gt;Analytical determination of orbital elements using Fourier analysis. II. Gaia astrometry and its combination with radial velocities.&lt;/i&gt;&lt;/p&gt;
+&lt;p&gt;Circular search only. FAPs are conservative grid-wide bounds from the single-frequency beta tails (Table 1), assuming fixed session orbits and independent Gaussian errors. Bounds apply separately to RA, Dec or Combined.&lt;/p&gt;
+&lt;/body&gt;&lt;/html&gt;</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttons">
+     <property name="standardButtons">
+      <set>QDialogButtonBox::StandardButton::Close</set>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections>
+  <connection>
+   <sender>buttons</sender>
+   <signal>rejected()</signal>
+   <receiver>AstrometryPeriodogramReadme</receiver>
+   <slot>reject()</slot>
+  </connection>
+ </connections>
+</ui>
