@@ -100,7 +100,7 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
     real(8) :: rms, mass(NPLMAX), ap(NPLMAX)
     real(8) :: j_mass(NPLMAX), chisq
     real(8) :: x0, incl(NPLMAX), cap0m(NPLMAX)
-    real(8) :: dt, t_max, loglik, dy, sig2i
+    real(8) :: plot_start, dt, t_max, loglik, dy, sig2i
     real(8) :: epoch, ftol, jitt(NDSMAX)
     real(8) :: dyda(MMAX), p(MMAX + 1, MMAX), yamoeba(MMAX + 1)
 !    real(8) :: ymod_pl(npl_in,ndata),ymod_pl2(npl_in,nt) 
@@ -386,9 +386,11 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
     endif
 
     if(writeflag_fit>0) then
-        dt = (x(ndata) + model_max + model_min) / dble(nt - 1)
+        ! Dense plots follow the observations, independently of orbital epoch.
+        plot_start = minval(x(1:ndata)) - model_min
+        dt = (maxval(x(1:ndata)) + model_max - plot_start) / dble(nt - 1)
         do i = 1, nt
-            x(i) = ((i - 1) * dt) - model_min
+            x(i) = plot_start + (i - 1) * dt
             do j = 1, ndset
                 a(6 * npl + j) = 0.0
             enddo
@@ -455,7 +457,7 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
     real(8) :: rms, mass(NPLMAX), ap(NPLMAX)
     real(8) :: j_mass(NPLMAX), chisq
     real(8) :: x0, incl(NPLMAX), cap0m(NPLMAX)
-    real(8) :: dt, t_max, loglik, dy
+    real(8) :: plot_start, dt, t_max, loglik, dy
     real(8) :: epoch, jitt(NDSMAX)
     real(8) :: dyda(MMAX)
     real(8) ::  best_w, best_we
@@ -673,9 +675,11 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
     endif
 
     if(writeflag_fit>0) then
-        dt = (x(ndata) + model_max + model_min) / dble(nt - 1)
+        ! Dense plots follow the observations, independently of orbital epoch.
+        plot_start = minval(x(1:ndata)) - model_min
+        dt = (maxval(x(1:ndata)) + model_max - plot_start) / dble(nt - 1)
         do i = 1, nt
-            x(i) = ((i - 1) * dt) - model_min
+            x(i) = plot_start + (i - 1) * dt
 
             do j = 1, ndset
                 a(6 * npl + j) = 0.0
@@ -2336,10 +2340,11 @@ subroutine io_write_bf_ewcop_fin_dynamo (a, covar, t, ys, &
     endif
 
     if(writeflag_fit>0) then
-        dt = ((t_max - t0) + model_max + model_min) / dble(nt - 1)
+        ! t is in seconds relative to the orbital epoch t0.
+        dt = ((t_max - t0) + model_max - minval(t) / 8.64d4 + model_min) / dble(nt - 1)
 
         do i = 1, nt
-            x(i) = (i - 1) * dt * 8.64d4
+            x(i) = minval(t) + ((i - 1) * dt - model_min) * 8.64d4
         enddo
 
         grid_ts = 1
@@ -2532,9 +2537,10 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
     endif
 
     if(writeflag_fit>0) then
-        dt = ((t_max - t0) + model_max + model_min) / dble(nt - 1)
+        ! t is in seconds relative to the orbital epoch t0.
+        dt = ((t_max - t0) + model_max - minval(t) / 8.64d4 + model_min) / dble(nt - 1)
         do i = 1, nt
-            x(i) = (i - 1) * dt * 8.64d4
+            x(i) = minval(t) + ((i - 1) * dt - model_min) * 8.64d4
         enddo
         grid_ts = 1
         call RVKEP_dynamo(x, a, ymod, ymod_pl, ma, nt, epsil, deltat, &

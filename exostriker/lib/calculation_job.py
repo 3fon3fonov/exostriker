@@ -44,7 +44,7 @@ def optimize(fit, *, ff=20, m_ln=True, doGP=False, gp_kernel_id=-1,
         fit.fitting_sequence(**options)
     else:
         fit.fitting(minimize_loglik=True if ff == 0 or not minimize_fortran or doGP else m_ln,
-                    amoeba_starts=0 if not minimize_fortran else ff, **options)
+                    amoeba_starts=0 if fit.init_fit else ff, **options)
     if getattr(fit, 'bound_error', False):
         return fit
     if fit.doGP and (not cycle_active(fit)):

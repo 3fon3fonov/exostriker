@@ -4885,6 +4885,31 @@ period = %.2f [d], power = %.4f"""%(per_x[j],per_y[j])
 #            p1.removeItem(p01) 
 #            self.update_RV_plot()
 
+    def refresh_RV_model_plot(self):
+        """Apply RV grid controls without fitting or replacing joint results."""
+        global fit, p00, p01
+        if getattr(self, '_calculation', None) is not None:
+            return
+        if not fit.type_fit.get('RV', False):
+            return
+        if not len(getattr(fit.fit_results, 'model_jd', [])):
+            return
+        from rv_plot_refresh import refresh_rv_plot
+
+        try:
+            refresh_rv_plot(
+                fit, int(self.points_to_draw_model.value()),
+                self.model_min_range.value(), self.model_max_range.value(),
+            )
+        except Exception as error:
+            self.get_error_msg(str(error))
+            return
+        self.update_RV_plots()
+        # A requested forecast must also be visible when Auto range is off.
+        times = fit.fit_results.model_jd
+        for plot in (p00, p01):
+            plot.setXRange(float(times[0]), float(times[-1]), padding=.02)
+
     def update_RV_plots(self):
         global fit, p1,p2,p00,p01
 
@@ -10842,7 +10867,7 @@ Transit duration: %s d
             minimize_fortran = True
         else:
             self.check_scipy_min()
-            ff, minimize_fortran = 0, False
+            minimize_fortran = False
         if not auto_fit:
             self.update_params()
         options = self.optimizer_options()
@@ -11003,7 +11028,7 @@ Transit duration: %s d
             # Initialization and adopted GLS parameters only evaluate the model.
             # SciPy retains its own primary/secondary minimizer configuration.
             fit.fitting(minimize_loglik=True if ff == 0 or not minimize_fortran or doGP else m_ln,
-                        amoeba_starts=0 if not minimize_fortran else ff, **options)
+                        amoeba_starts=0 if fit.init_fit else ff, **options)
 
         if getattr(fit, 'bound_error', False):
             return False
@@ -16221,6 +16246,8 @@ Please install via 'pip install ttvfast'.
         self.dyn_model_to_kill.valueChanged.connect(self.check_settings)
         self.kep_model_to_kill.valueChanged.connect(self.check_settings)
         self.points_to_draw_model.valueChanged.connect(self.check_settings)
+        for control in (self.points_to_draw_model, self.model_min_range, self.model_max_range):
+            control.editingFinished.connect(self.refresh_RV_model_plot)
         
 
 

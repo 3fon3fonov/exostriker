@@ -7056,19 +7056,25 @@ class signal_fit(object):
         print(f'--- Fortran sequence total: {time.perf_counter() - start_time:.5f} seconds ---')
         return self.flag if return_flag else None
 
-    def fitting(self, minimize_fortran=True, minimize_loglik=False, fileinput=False, doGP=False, kernel_id=-1, filename='Kep_input', outputfiles=[1,1,1], amoeba_starts=1, eps=1, dt=1, fortran_kill=300, timeout_sec=600, print_stat=False, return_flag=False, npoints=1000, model_max = 5,model_min =0, calculate_transit_model=None, calculate_transit_events=None): # run the fit which will either minimize chi^2 or loglik.
+    def fitting(self, minimize_fortran=True, minimize_loglik=False, fileinput=False, doGP=False, kernel_id=-1, filename='Kep_input', outputfiles=[1,1,1], amoeba_starts=1, eps=1, dt=1, fortran_kill=300, timeout_sec=600, print_stat=False, return_flag=False, npoints=None, model_max=None, model_min=None, calculate_transit_model=None, calculate_transit_events=None): # run the fit which will either minimize chi^2 or loglik.
         '''
          eps, dt - accuracy and step for the integration in dynamical case, in keplerian case ignored, just given for input consistency
          which value to minimize (used for calling an appropriate fortran program)
          amoeba_starts=0 evaluates the current model without optimization, including astrometry.
         '''
 
+        # Omitted options retain the saved grid, including internal joint refreshes.
+        if npoints is not None:
+            self.model_npoints = npoints
+        if model_max is not None:
+            self.model_max = model_max
+        if model_min is not None:
+            self.model_min = model_min
+
         from mass_parameterization import sync_amplitudes
         sync_amplitudes(self)
         if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
-            if amoeba_starts == 0:
-                self.model_npoints = npoints
             run_SciPyOp(self, evaluate_only=amoeba_starts == 0)
             self.flag = 0 if self.bound_error else 1
             return self.flag if return_flag else None
