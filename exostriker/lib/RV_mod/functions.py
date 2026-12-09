@@ -149,6 +149,9 @@ def repair_autofit_gp_bounds(session):
 
 
 def check_for_missing_instances(fit,fit_new):
+    # New prior families must never be inherited from the currently open fit.
+    from mix_priors import ensure_settings as ensure_mix_priors
+    ensure_mix_priors(fit_new)
     from sampling_counts import ensure_sampling_counts
     ensure_sampling_counts(fit_new)
     repair_autofit_gp_bounds(fit_new)
@@ -4115,7 +4118,23 @@ def latex_prior_table(obj, width=10, precision=2, file_name='prior_table.tex',
         for i in slots:
             lo, hi = bounds[i]
             limits = '[' + _latex_number(lo, precision) + ', ' + _latex_number(hi, precision) + ']'
-            if normal is not None and normal[i][2]:
+            mix_family = None
+            if name == 'i':
+                from mix_priors import FAMILIES, ensure_settings
+                ensure_settings(obj)
+                for family in FAMILIES.values():
+                    settings = getattr(obj, 'i_' + family.name + '_pr')[i]
+                    if settings[2]:
+                        mix_family = family.name
+                        lo = max(lo, settings[0])
+                        hi = min(hi, settings[1])
+                        limits = '[' + _latex_number(lo, precision) + ', ' + _latex_number(hi, precision) + ']'
+            if mix_family is not None:
+                if mix_family == 'cos':
+                    cell = r'\cos(i)\sim\mathcal{U}(\cos i_{\max},\cos i_{\min});\;i\in ' + limits
+                else:
+                    cell = r'p(i)\propto\sin(i)\;\in ' + limits
+            elif normal is not None and normal[i][2]:
                 mu, sigma = normal[i][:2]
                 cell = r'\mathcal{N}(' + _latex_number(mu, precision) + ', ' + _latex_number(sigma, precision) + r')\;\in ' + limits
             elif jeff is not None and jeff[i][2]:

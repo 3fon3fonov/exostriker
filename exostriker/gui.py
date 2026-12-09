@@ -1762,6 +1762,8 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
     def update_jeff_prior(self):
         global fit
+        if hasattr(self, 'mix_prior_controls'):
+            self.mix_prior_controls.sync()
         if hasattr(self, 'mass_controls'):
             self.mass_controls.sync_priors()
 
@@ -2468,6 +2470,8 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
             
     def check_priors_jeff(self):
         global fit
+        if hasattr(self, 'mix_prior_controls'):
+            self.mix_prior_controls.read()
         if hasattr(self, 'mass_controls'):
             self.mass_controls.read_priors()
 
@@ -15935,6 +15939,8 @@ Please install via 'pip install ttvfast'.
         self.stellar_density_controls = StellarDensityControls(self, lambda: fit)
         from mass_parameter_controls import MassParameterControls
         self.mass_controls = MassParameterControls(self, lambda: fit)
+        from mix_prior_controls import MixPriorControls
+        self.mix_prior_controls = MixPriorControls(self, lambda: fit)
         from fortran_optimizer_controls import FortranOptimizerControls
         self.fortran_optimizer_controls = FortranOptimizerControls(self, lambda: fit)
         self.init_fortran_combo()

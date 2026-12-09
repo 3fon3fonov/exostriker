@@ -85,6 +85,33 @@ def lockable_controls(gui, controls):
     return locked
 
 
+def preserve_sampler_display_settings(previous, fitted):
+    """Keep plot preferences without replacing a new chain's column identities."""
+    previous_settings = getattr(previous, 'lbf', None)
+    fitted_settings = getattr(fitted, 'lbf', None)
+    if not isinstance(previous_settings, dict) or not isinstance(fitted_settings, dict):
+        return
+
+    previous_labels = list(previous_settings.get('OrigLabels', []))
+    fitted_labels = list(fitted_settings.get('OrigLabels', []))
+    if not fitted_labels:
+        return
+
+    # Global appearance settings do not describe the sampled parameter order.
+    for key, value in previous_settings.items():
+        if isinstance(key, str) and key != 'OrigLabels':
+            fitted_settings[key] = copy.deepcopy(value)
+
+    # Match by identity even when a parameter was added, removed, or reordered.
+    # Ambiguous labels retain the new run's defaults.
+    for column, label in enumerate(fitted_labels):
+        if previous_labels.count(label) != 1 or fitted_labels.count(label) != 1:
+            continue
+        previous_column = previous_labels.index(label)
+        if previous_column in previous_settings:
+            fitted_settings[column] = copy.deepcopy(previous_settings[previous_column])
+
+
 def preserve_display_settings(source, result):
     """Adopting fitted parameters must not revert colors edited during the job."""
     for name in _DISPLAY_FIELDS:
@@ -93,8 +120,7 @@ def preserve_display_settings(source, result):
     for name in ('mcmc_sampler', 'ns_sampler'):
         previous_sampler = getattr(source, name, None)
         fitted_sampler = getattr(result, name, None)
-        if hasattr(previous_sampler, 'lbf') and hasattr(fitted_sampler, 'lbf'):
-            fitted_sampler.lbf = copy.deepcopy(previous_sampler.lbf)
+        preserve_sampler_display_settings(previous_sampler, fitted_sampler)
     # Simulations run independently of inference. Keep their inputs and cached
     # results when adopting a fit that started before the simulation finished.
     for name in vars(source):

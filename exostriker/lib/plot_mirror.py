@@ -286,6 +286,14 @@ class PlotMirror(QtCore.QObject):
         ranges = view.viewRange()
         if ranges != self._last_range:
             target.setRange(xRange=ranges[0], yRange=ranges[1], padding=0)
+            # Hidden source tabs can inflate pixel-sized annotation bounds.
+            # Calculate automatic axes using the copy's actual display size.
+            target_view = target.getViewBox()
+            for axis, automatic in enumerate(state['autoRange']):
+                if automatic is not False:
+                    target_view.enableAutoRange(axis=axis, enable=automatic)
+            target_view.updateAutoRange()
+            target.disableAutoRange()
             self._last_range = copy.deepcopy(ranges)
         if skipped:
             self.statusChanged.emit('Some annotations could not be copied: '
@@ -449,6 +457,8 @@ class ExtraPlotMirror(QtCore.QObject):
         bottom_getter = self.sources[key][2]
         residual = plot_item(bottom_getter()) if bottom_getter else None
         visible = residual is not None and residual.isVisible()
+        if key in ('depth', 'duration'):
+            visible = visible and bool(residual.listDataItems())
         self.residual_target.setVisible(visible)
         self.mirror.preserve_bottom_axis = visible
         if not visible:
@@ -465,7 +475,11 @@ class ExtraPlotMirror(QtCore.QObject):
         self.residual_target.setXLink(self.target)
         top_height = self.mirror.source.geometry().height()
         bottom_height = residual.geometry().height()
-        if top_height > 0 and bottom_height > 0:
+        if key in ('depth', 'duration'):
+            # Unvisited source tabs have not received their final geometry.
+            self.window.gridLayout_408.setRowStretch(0, 3)
+            self.window.gridLayout_408.setRowStretch(1, 1)
+        elif top_height > 0 and bottom_height > 0:
             self.window.gridLayout_408.setRowStretch(0, round(top_height))
             self.window.gridLayout_408.setRowStretch(1, round(bottom_height))
         self.residual_mirror.schedule()

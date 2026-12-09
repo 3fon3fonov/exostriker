@@ -2363,7 +2363,8 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
             obj.bound_error_msg = "Parameter %s is initially out of bounds. Please set the initial parametrs within the parameter limits!"%ee[l]
             return obj
 
-    priors = [pr_nr,jeff_nr]
+    from mix_priors import prior_bundle
+    priors = prior_bundle(obj)
     
 #    re = Rvfit()
     opt = {"eps":obj.dyn_model_accuracy*1e-13,
@@ -2591,7 +2592,8 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
         obj.scipy_uncertainty_flags = list(flags)
         obj.scipy_uncertainty_diagnostics = {key: uncertainty[key] for key in ('status', 'message', 'nfev')}
         obj.scipy_uncertainty_diagnostics['includes_priors'] = bool(
-            len(pp) and (np.any(pr_nr[:, 2]) or np.any(jeff_nr[:, 2])))
+            len(pp) and (np.any(pr_nr[:, 2]) or np.any(jeff_nr[:, 2])
+                         or np.any(priors[2][:, 0])))
         errors = np.repeat(uncertainty['errors'][:, None], 2, axis=1).tolist()
         print(f"SciPy uncertainties: {uncertainty['message']} (evaluations={uncertainty['nfev']})", flush=True)
 
@@ -3205,7 +3207,13 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
         print("Best lnL: %s"%obj.loglik)
         # Native fits already evaluate priors in their packed parameter order.
         native_result = opt.get('native_joint_result')
-        if native_result is not None:
+        has_mix_prior = pr_nr is not None and len(pr_nr) > 2 and np.any(pr_nr[2][:, 0])
+        if has_mix_prior:
+            log_prior = lnprior(pp, bb, pr_nr)
+            if native_result is not None:
+                native_result.diagnostics['logprior'] = log_prior
+                native_result.diagnostics['logposterior'] = obj.loglik + log_prior
+        elif native_result is not None:
             log_prior = native_result.diagnostics['logprior']
         else:
             log_prior = lnprior(pp, bb, pr_nr)
@@ -3234,6 +3242,7 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
 
 
 def lnprior(p,b,priors):
+    """Evaluate hard bounds and enabled prior families in free-parameter order."""
 
     loglik_lnpr = 0
     for j in range(len(p)):
@@ -3243,6 +3252,9 @@ def lnprior(p,b,priors):
             loglik_lnpr = loglik_lnpr + normalprior(p[j],priors[0][j])
         if priors[1][j,2] == True:
             loglik_lnpr = loglik_lnpr + jeffereys_prior(p[j],priors[1][j])
+    if len(priors) > 2:
+        from mix_priors import logprior as mix_logprior
+        loglik_lnpr += mix_logprior(p, priors[2])
     return loglik_lnpr
 
 
@@ -3393,7 +3405,8 @@ def run_nestsamp(obj, **kwargs):
             return obj
 
 
-    priors = [pr_nr,jeff_nr]
+    from mix_priors import prior_bundle
+    priors = prior_bundle(obj)
 
     level = (100.0- obj.nest_percentile_level)/2.0
 
@@ -3465,6 +3478,7 @@ def run_nestsamp(obj, **kwargs):
     ################## prior TESTS ########################
 
     def prior_transform(p):
+        """Map the nested unit cube through each parameter's selected prior."""
 
         u_trans = np.zeros(len(p))
         for j in range(len(p)):
@@ -3472,7 +3486,10 @@ def run_nestsamp(obj, **kwargs):
             
             #u_trans[j] = trans_uni(p[j],bb[j][0],bb[j][1])
             
-            if priors[0][j,2] == True:
+            if len(priors) > 2 and priors[2][j, 0]:
+                from mix_priors import transform as transform_mix_prior
+                u_trans[j] = transform_mix_prior(p[j], priors[2][j])
+            elif priors[0][j,2] == True:
                # u_trans[j] = trans_norm(p[j],priors[0][j,0],priors[0][j,1])
                 u_trans[j] = truncated_trans_norm(p[j],priors[0][j,0],priors[0][j,1],bb[j][0],bb[j][1])                
                 
@@ -3982,7 +3999,8 @@ def run_mcmc(obj, **kwargs):
             return obj
 
 
-    priors = [pr_nr,jeff_nr]
+    from mix_priors import prior_bundle
+    priors = prior_bundle(obj)
     level = (100.0- obj.percentile_level)/2.0
 
 
@@ -4667,6 +4685,8 @@ class signal_fit(object):
         self.w_jeff_pr    = {k: np.array([0.0, 90.0, False]) for k in range(9)}
         self.M0_jeff_pr   = {k: np.array([0.0, 90.0, False]) for k in range(9)}
         self.i_jeff_pr    = {k: np.array([90.0, 90.0, False]) for k in range(9)}
+        from mix_priors import ensure_settings as ensure_mix_priors
+        ensure_mix_priors(self)
         self.Node_jeff_pr = {k: np.array([0.0, 360.0, False]) for k in range(9)}
         self.w_dot_jeff_pr= {k: np.array([0.0, 360.0, False]) for k in range(9)}
 
@@ -6414,6 +6434,7 @@ class signal_fit(object):
         method='LM' or 'Simplex'; None uses the two Fortran stages in the GUI.
         Returns this session; diagnostics/covariance are on fit_results.
         Enabled Gaussian/Jeffreys priors are included unless use_priors=False.
+        Active Mix inclination priors route to the configured SciPy optimizer.
         """
         from native_joint_fit import run
         return run(self, method=method, **options)
@@ -6967,7 +6988,8 @@ class signal_fit(object):
     def fitting_sequence(self, return_flag=False, **options):
         """Run the configured RV-only Fortran stages, passing fitted values on."""
         from magnetic_cycle import active as cycle_active
-        if cycle_active(self):
+        from mix_priors import enabled as mix_priors_enabled
+        if cycle_active(self) or mix_priors_enabled(self):
             options = dict(options, minimize_fortran=False)
             return self.fitting(return_flag=return_flag, **options)
         stages = []
@@ -7073,6 +7095,11 @@ class signal_fit(object):
 
         from mass_parameterization import sync_amplitudes
         sync_amplitudes(self)
+        from mix_priors import enabled as mix_priors_enabled
+        if mix_priors_enabled(self) and not getattr(self, '_magnetic_cycle_orbital_refresh', False):
+            run_SciPyOp(self, kernel_id=kernel_id, evaluate_only=amoeba_starts == 0)
+            self.flag = 0 if self.bound_error else 1
+            return self.flag if return_flag else None
         if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
             run_SciPyOp(self, evaluate_only=amoeba_starts == 0)
@@ -8009,6 +8036,9 @@ class signal_fit(object):
         self.b_for_mcmc = np.array(self.b_for_mcmc)
         self.nr_pr_for_mcmc = np.array(self.nr_pr_for_mcmc)
         self.jeff_pr_for_mcmc = np.array(self.jeff_pr_for_mcmc)
+
+        from mix_priors import prepare as prepare_mix_priors
+        prepare_mix_priors(self)
 
         preparingwarnings.print_warning_log()
         return

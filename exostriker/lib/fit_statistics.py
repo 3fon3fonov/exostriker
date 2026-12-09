@@ -186,8 +186,8 @@ def prior_statistics(fit, backend, prepared=None, loglik=None):
         prepared = copy.deepcopy(fit)
         prepared.prepare_for_mcmc(rtg=prepared.rtg)
     import numpy as np
-    priors = [np.asarray(prepared.nr_pr_for_mcmc),
-              np.asarray(prepared.jeff_pr_for_mcmc)]
+    from mix_priors import prior_bundle
+    priors = prior_bundle(prepared)
     log_prior = float(backend.lnprior(
         prepared.par_for_mcmc, np.asarray(prepared.b_for_mcmc), priors))
     if loglik is None:

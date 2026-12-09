@@ -54,6 +54,7 @@ class JointFitProblem:
     ignored: tuple = ()
     priors: np.ndarray = None
     parameter_labels: dict = None
+    has_mix_prior: bool = False
 
     def loglik(self, parameters):
         """Sampler evaluation: only a scalar crosses the Fortran boundary."""
@@ -81,6 +82,9 @@ class JointFitProblem:
 
     def solve(self, method='LM', *, maxiter=500, tolerance=1e-7, optimizer_options=None):
         """Run the chosen native optimizer and unpack its diagnostics."""
+
+        if self.has_mix_prior and method != 'evaluate':
+            raise ValueError('Mix inclination priors require SciPy; use session.fitting() or session.fit_native() for automatic routing.')
 
         if self.npl == 0 and method == 'LM':
             from dataclasses import replace
@@ -239,9 +243,11 @@ class JointFitProblem:
 
 
 def has_enabled_priors(s):
-    """Whether an enabled fitted coordinate has a Gaussian/Jeffreys prior."""
+    """Whether a fitted coordinate has any enabled prior family."""
     s.prepare_for_mcmc(rtg=s.rtg)
-    return any((bool(row[2]) for rows in (s.nr_pr_for_mcmc, s.jeff_pr_for_mcmc) for row in rows))
+    from mix_priors import enabled as mix_priors_enabled
+    return (mix_priors_enabled(s) or
+            any(bool(row[2]) for rows in (s.nr_pr_for_mcmc, s.jeff_pr_for_mcmc) for row in rows))
 
 
 def unsupported_reason(s):
@@ -636,6 +642,10 @@ def prepare(
         ignored,
         priors,
         labels,
+        bool(use_priors and any(
+            row[0] and int(index) in selected
+            for index, row in zip(s.f_for_mcmc, s.mix_pr_for_mcmc)
+        )),
     )
 
 
@@ -906,6 +916,13 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
     GP/absolute astrometry and other unsupported physics raise, never silently disappear.
     """
     import RV_mod as rv
+    from mix_priors import enabled as mix_priors_enabled
+    if options.get('use_priors', True) and mix_priors_enabled(s):
+        if free_indices is not None or bounds is not None:
+            raise ValueError('Mix priors use the session free parameters and bounds; use the SciPy fitting interface.')
+        print('Mix inclination prior: using SciPy posterior optimization.', flush=True)
+        rv.run_SciPyOp(s, evaluate_only=method == 'evaluate')
+        return s
     start = time.perf_counter()
     from fortran_optimizer_options import ensure_options, option_vector
     configured = ensure_options(s)
