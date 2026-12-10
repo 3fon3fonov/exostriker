@@ -7,6 +7,14 @@ from __future__ import print_function
 
 
 import sys, os
+
+# Set numerical thread limits before importing NumPy or its dependencies.
+# Worker processes provide parallelism without nested BLAS/OpenMP pools.
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
 #sys.path.insert(0, '../lib')
 #sys.path.append('./lib/RV_mod/')
 #import prior_functions as pr
@@ -17,10 +25,6 @@ from fit_statistics import joint_information_criteria
 #import matplotlib.pyplot as plt
 #plt.switch_backend('SVG')
 
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 import time
 #import multiprocessing

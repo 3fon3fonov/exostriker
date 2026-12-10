@@ -7,6 +7,24 @@ SOLAR_RADIUS = 6.957e8
 DENSITY_FACTOR = 3 * SOLAR_MASS / (4 * np.pi * SOLAR_RADIUS ** 3)
 
 
+def normalize_calculator_stellar_inputs(session):
+    """Convert legacy calculator mass/radius containers to scalar inputs."""
+    for name in ('st_mass', 'st_radius'):
+        if hasattr(session, name):
+            value = getattr(session, name)
+            if isinstance(value, dict):
+                value = value[0]
+            setattr(session, name, float(np.asarray(value).reshape(-1)[0]))
+
+        error_name = name + '_err'
+        if hasattr(session, error_name):
+            uncertainty = getattr(session, error_name)
+            if isinstance(uncertainty, dict):
+                uncertainty = uncertainty[0]
+            uncertainty = np.asarray(uncertainty, dtype=float)
+            setattr(session, error_name, float(np.max(np.abs(uncertainty))))
+
+
 def ensure_stellar_settings(session):
     """Migrate sessions while retaining the established density/aR modes."""
     from stellar_density import ensure_density_settings

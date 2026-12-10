@@ -149,6 +149,8 @@ def repair_autofit_gp_bounds(session):
 
 
 def check_for_missing_instances(fit,fit_new):
+    from stellar_parameters import normalize_calculator_stellar_inputs
+    normalize_calculator_stellar_inputs(fit_new)
     # New prior families must never be inherited from the currently open fit.
     from mix_priors import ensure_settings as ensure_mix_priors
     ensure_mix_priors(fit_new)

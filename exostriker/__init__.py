@@ -1,6 +1,15 @@
 __version__ = "0.98.8"
 __author__ = "Trifon Trifonov"
 
+import os
+
+# Set numerical thread limits before importing NumPy or its dependencies.
+# Worker processes provide parallelism without nested BLAS/OpenMP pools.
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+
 import importlib
 from pathlib import Path
 import sys

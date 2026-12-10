@@ -176,10 +176,6 @@ os.environ["QT_DEVICE_PIXEL_RATIO"] = "1"
 os.environ["QT_NO_FT_CACHE"] = "1"
 os.environ["PYDEVD_DISABLE_FILE_VALIDATION"] = "1"
 
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 #os.environ["QT_LOGGING_RULES"] = '*.debug=false'
 #os.system("export QT_LOGGING_RULES")
@@ -411,6 +407,15 @@ class Exo_striker(QtWidgets.QMainWindow, Ui_MainWindow):
         self.activity_gp_controls.refresh()
         self.magnetic_cycle_controls.refresh()
 
+        # Restore the parameterization before publishing values. A session can
+        # contain negative h/k while the previous GUI still has e/omega ranges.
+        for i in range(9):
+            if fit.hkl:
+                self.param_gui_e[i].setRange(-1.0, 1.0)
+                self.param_gui_om[i].setRange(-1.0, 1.0)
+            else:
+                self.param_gui_e[i].setRange(0.0, 1.0)
+                self.param_gui_om[i].setRange(0.0, 360.0)
  
         for i in range(9):
             #if not self.buttonGroup_use_planets.buttons()[i].isChecked():
@@ -14239,19 +14244,27 @@ Please install via 'pip install ttvfast'.
     def update_GUI_St_params(self):
         global fit
 
+        from stellar_parameters import normalize_calculator_stellar_inputs
+        normalize_calculator_stellar_inputs(fit)
+        calculator_widgets = (
+            self.St_mass_input, self.err_St_mass_input,
+            self.St_radius_input, self.err_St_radius_input,
+            self.St_lumin_input, self.err_St_lumin_input,
+            self.St_teff_input, self.err_St_teff_input,
+            self.St_vsini_input, self.err_St_vsini_input,
+        )
+        # Publish the complete session before recalculating derived quantities.
+        blockers = [QtCore.QSignalBlocker(widget) for widget in calculator_widgets]
+
         if hasattr(self, 'stellar_density_controls'):
             self.stellar_density_controls.sync()
 
         self.Stellar_mass_input.setValue(fit.stellar_mass)
         self.Stellar_radius_input.setValue(fit.stellar_radius)       
         
-        try:
-            self.St_mass_input.setValue(fit.st_mass[0])       
-            self.err_St_mass_input.setValue(max(fit.st_mass_err[0]))
-        except:
-            self.St_mass_input.setValue(fit.st_mass)       
-            self.err_St_mass_input.setValue(fit.st_mass_err)        
-        
+        self.St_mass_input.setValue(fit.st_mass)
+        self.err_St_mass_input.setValue(fit.st_mass_err)
+
         self.St_radius_input.setValue(fit.st_radius)            
         self.err_St_radius_input.setValue(fit.st_radius_err)
         
@@ -14264,6 +14277,10 @@ Please install via 'pip install ttvfast'.
         
         self.St_vsini_input.setValue(fit.stellar_vsini)
         self.err_St_vsini_input.setValue(fit.stellar_vsini_err)
+
+        del blockers
+        self.update_St_params()
+
         
  
 
