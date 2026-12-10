@@ -4403,6 +4403,7 @@ def run_stability_rebound(
     coordinates='JACOBI',
     use_fixed_steps=False,
     fixed_steps=1000,
+    timeout_sec=1000.0,
 ):
     """
     Run an N-body stability integration with REBOUND.
@@ -4438,6 +4439,10 @@ def run_stability_rebound(
     """
     from time import perf_counter
     start_time = perf_counter()
+    if timeout_sec is not None:
+        if not np.isfinite(timeout_sec) or timeout_sec <= 0:
+            raise ValueError('timeout_sec must be finite and positive, or None')
+    deadline = start_time + timeout_sec if timeout_sec is not None else np.inf
 
     try:
         import rebound
@@ -4627,20 +4632,45 @@ def run_stability_rebound(
 
         return True, "ok"
 
+    def stop_at_deadline(simulation_pointer):
+        """Stop inside native integration, even between widely spaced outputs."""
+        if perf_counter() >= deadline:
+            simulation_pointer.contents.stop()
+
+    if timeout_sec is not None:
+        try:
+            sim.heartbeat = stop_at_deadline
+        except AttributeError as err:
+            if "_hb" not in str(err):
+                raise
+            # Some REBOUND versions omit the setter's callback storage slot.
+            # Keep the C callback alive locally for the entire integration.
+            callback_type = dict(sim._fields_)['_heartbeat']
+            heartbeat_callback = callback_type(stop_at_deadline)
+            sim._heartbeat = heartbeat_callback
+
     last_good_index = -1
 
     for it, t in enumerate(times):
+
+        if perf_counter() >= deadline:
+            raise TimeoutError('REBOUND exceeded its time limit')
 
         try:
             sim.integrate(float(t), exact_finish_time=exact_finish_time)
 
         except Exception as err:
+            if perf_counter() >= deadline:
+                raise TimeoutError('REBOUND exceeded its time limit') from err
             evol["stable"] = False
             evol["status"] = (
                 "REBOUND integration error at t = %.8g yr: %s"
                 % (t, str(err))
             )
             break
+
+        if perf_counter() >= deadline:
+            raise TimeoutError('REBOUND exceeded its time limit')
 
         ok, msg = check_stop_conditions(sim)
 
@@ -4853,6 +4883,7 @@ def run_stability_arb(obj, timemax=3000.0, timestep=10, timeout_sec=1000.0,
                               remove_stab_save_dir=remove_stab_save_dir, **options)
     else:
         model = run_stability_rebound(model, timestep=timestep / 365.25,
+                                      timeout_sec=timeout_sec,
                                       **options, **rebound_options)
     for attribute in (*outputs, 'evol_T_energy', 'evol_energy', 'evol_momentum'):
         setattr(obj, attribute, getattr(model, attribute))

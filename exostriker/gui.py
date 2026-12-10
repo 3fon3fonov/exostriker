@@ -404,6 +404,9 @@ class Exo_striker(QtWidgets.QMainWindow, Ui_MainWindow):
         ensure_mass_settings(fit)
         sync_amplitudes(fit)
         self.sync_mass_controls()
+        self.use_evolution_timeout.setChecked(getattr(fit, 'use_evolution_timeout', True))
+        self.evolution_timeout.setValue(getattr(fit, 'evolution_timeout', 1000.0))
+        self.evolution_timeout.setEnabled(self.use_evolution_timeout.isChecked())
         self.activity_gp_controls.refresh()
         self.magnetic_cycle_controls.refresh()
 
@@ -534,6 +537,8 @@ class Exo_striker(QtWidgets.QMainWindow, Ui_MainWindow):
     def update_params(self):
         global fit
         ensure_mass_settings(fit)
+        fit.use_evolution_timeout = self.use_evolution_timeout.isChecked()
+        fit.evolution_timeout = self.evolution_timeout.value()
  
         for i in range(9):
 
@@ -3485,6 +3490,16 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
             label, getter, _ = sources['p_ast_hipp']
             sources['p_ast_hipp'] = (label, getter, astrometry_residuals)
+            def imaging_residuals():
+                """Keep the relative coordinate plot paired with its O−C panel."""
+                widget = self.graphicsView_ast_img_plain_residuals
+                if widget.isHidden():
+                    return None
+                return widget.getPlotItem()
+
+            label, getter, _ = sources['p_ast']
+            sources['p_ast'] = (label, getter, imaging_residuals)
+
             for name, title in (('depth', 'Transit Depths'), ('duration', 'Transit Durations')):
                 top = lambda name=name: self.transit_variation_panels[name][0]
                 bottom = lambda name=name: self.transit_variation_panels[name][1]
@@ -3887,7 +3902,6 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
         p_ast_01.setXLink(p_ast_00)      
 
         legend_ast = p_ast_00.addLegend()                                                                     
-        self.initialize_astrometry_residual_plot()
         legend_ast_hipp = p_ast_hipp.addLegend()                                                                     
 
         #for i in (1, 2):
@@ -3950,6 +3964,8 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
         l.layout.setSpacing(0.)                                                             
         l.setContentsMargins(0., 0., 0., 0.)                                                
  
+        self.initialize_astrometry_residual_plot()
+
         return
 
     def initialize_phase_subplots(self):
@@ -6390,7 +6406,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
     def initialize_astrometry_residual_plot(self):
         """Style and link the residual PlotWidget defined in Designer."""
-        global p_ast_hipp
+        global p_ast_hipp, p_ast_00
         panel = self.graphicsView_ast_hipp_gaia_residuals
         panel.setXLink(p_ast_hipp)
         panel.setAxisItems({'bottom': pg_hack.CustomAxisItem('bottom')})
@@ -6411,10 +6427,32 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         p_ast_hipp.getPlotItem().layout.setContentsMargins(0., 0., 0., 0.)
         p_ast_hipp.getPlotItem().layout.setVerticalSpacing(0.)
 
+        for main, residual in (
+                (self.graphicsView_timeseries_ast, self.graphicsView_ast_img_plain_residuals),
+                (p_ast_00, self.graphicsView_ast_img_residuals)):
+            residual.setXLink(main)
+            residual.setAxisItems({'bottom': pg_hack.CustomAxisItem('bottom')})
+            residual.showAxis('top')
+            residual.showAxis('right')
+            residual.getAxis('right').setWidth(12)
+            residual.getAxis('top').setHeight(1)
+            for side in ('left', 'bottom', 'top', 'right'):
+                residual.getAxis(side).setStyle(tickTextOffset=12, tickFont=self.plot_font)
+                residual.getAxis(side).enableAutoSIPrefix(enable=False)
+            residual.getAxis('left').setWidth(axis_width)
+            main.getAxis('left').setWidth(axis_width)
+            main.getAxis('right').setWidth(12)
+            main.showAxis('top')
+            main.getAxis('top').setHeight(1)
+            main_item = main.getPlotItem() if isinstance(main, pg.PlotWidget) else main
+            for plot in (main_item, residual.getPlotItem()):
+                plot.layout.setContentsMargins(0., 0., 0., 0.)
+                plot.layout.setVerticalSpacing(0.)
+
+
     def sync_astrometry_residual_axes(self):
         """Reserve the horizontal axis for the bottom panel when it is shown."""
-        show_residuals = (self.ast_show_residual_panel.isChecked()
-                          and self.ast_use_plot_ra_dec.isChecked())
+        show_residuals = self.ast_use_plot_ra_dec.isChecked()
         axis = self.graphicsView_timeseries_ast_hipp_gaia.getAxis('bottom')
         axis.setStyle(showValues=not show_residuals,
                       tickLength=0 if show_residuals else -5)
@@ -6425,8 +6463,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                                   style_index, name, mission, folded=False):
         """Draw exact observed-minus-computed coordinates and their optional bins."""
         global fit
-        if not (self.ast_show_residual_panel.isChecked()
-                and self.ast_use_plot_ra_dec.isChecked()):
+        if not self.ast_use_plot_ra_dec.isChecked():
             return
         panel = self.graphicsView_ast_hipp_gaia_residuals
         coordinate_index = 0 if self.ast_plot_ra.isChecked() else 2
@@ -6464,10 +6501,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         slot = self.ast_phase_planet.currentData()
         has_planet = isinstance(slot, int) and bool(fit.use_planet[slot])
         enabled = self.ast_use_plot_ra_dec.isChecked() and has_planet
-        self.ast_show_residual_panel.setEnabled(self.ast_use_plot_ra_dec.isChecked())
         self.graphicsView_ast_hipp_gaia_residuals.setVisible(
-            self.ast_show_residual_panel.isChecked()
-            and self.ast_use_plot_ra_dec.isChecked())
+            self.ast_use_plot_ra_dec.isChecked())
         self.ast_show_phased.setEnabled(enabled)
         folded = enabled and self.ast_show_phased.isChecked()
         self.ast_phase_fold.setEnabled(folded)
@@ -6541,6 +6576,14 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             else:
                 self.update_ast_plots_hipp()
 
+        from sky_direction_indicator import update_sky_directions
+        self.graphicsView_timeseries_ast_hipp_gaia.invertX(
+            not self.ast_use_plot_ra_dec.isChecked())
+        self.graphicsView_timeseries_ast_hipp_gaia.invertY(False)
+        update_sky_directions(
+            self.graphicsView_timeseries_ast_hipp_gaia,
+            self.ast_img_show_directions.isChecked()
+            and not self.ast_use_plot_ra_dec.isChecked())
         self.sync_astrometry_residual_axes()
 
     def update_ast_plots_img(self):
@@ -6548,6 +6591,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         global fit, p_ast, p_ast_00, p_ast_01, legend_ast
         from relative_astrometry import sky_observations
         from absolute_astrometry import session_imaging_parallax, ensure_orbit_convention
+
+        from sky_direction_indicator import update_sky_directions
 
         self.check_ast_symbol_sizes()
         planet_number = self.ast_comboBox_pl.currentData()
@@ -6560,15 +6605,49 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             (p_ast, self.ast_img_plain_use_plot_ra_dec, self.ast_img_plain_plot_ra),
             (p_ast_00, self.ast_img_use_plot_ra_dec, self.ast_img_plot_ra),
         )
-        for panel, coordinate_control, ra_control in panels:
+        residual_panels = (
+            self.graphicsView_ast_img_plain_residuals,
+            self.graphicsView_ast_img_residuals,
+        )
+        for (panel, coordinate_control, ra_control), residual_panel in zip(panels, residual_panels):
             coordinate_mode = coordinate_control.isChecked()
+            # Font changes and legacy subplot setup also set axis widths.
+            # Reapply shared geometry after those paths so both frames align.
+            axis_width = np.rint(70. * float(self.plot_font.pointSize()) / 11.)
+            panel.getAxis('left').setWidth(axis_width)
+            residual_panel.getAxis('left').setWidth(axis_width)
+            for framed_panel in (panel, residual_panel):
+                framed_panel.showAxis('top')
+                framed_panel.showAxis('right')
+                framed_panel.getAxis('top').setHeight(1)
+                framed_panel.getAxis('right').setWidth(12)
+            panel.invertX(not coordinate_mode)
+            panel.invertY(False)
+            residual_panel.clear()
+            residual_panel.invertX(False)
+            residual_panel.setXLink(panel.getViewBox())
+            residual_panel.setVisible(
+                coordinate_mode)
+            residual_panel.setLabel('left', 'O−C [mas]', **self.plot_font_style())
+            residual_panel.addItem(pg.InfiniteLine(pos=0., angle=0, pen='gray'))
             lock_aspect = self.ast_img_lock_aspect.isChecked() and not coordinate_mode
             panel.getViewBox().setAspectLocked(lock_aspect, ratio=1.)
             coordinate = 'RA cos(Dec)' if ra_control.isChecked() else 'Dec'
             left_label = 'Δ ' + coordinate + ' [mas]' if coordinate_mode else 'Δ Dec [mas]'
-            bottom_label = 'BJD' if coordinate_mode else 'Δ RA cos(Dec) [mas]'
+            bottom_label = 'BJD [days]' if coordinate_mode else 'Δ RA cos(Dec) [mas]'
+            residual_panel.setLabel('bottom', bottom_label, **self.plot_font_style())
             panel.setLabel('left', left_label, **self.plot_font_style())
             panel.setLabel('bottom', bottom_label, **self.plot_font_style())
+            show_residuals = coordinate_mode
+            panel.showAxis('bottom')
+            axis = panel.getAxis('bottom')
+            axis.setStyle(showValues=not show_residuals,
+                          tickLength=0 if show_residuals else -5)
+            axis.showLabel(not show_residuals)
+            axis.setHeight(0 if show_residuals else None)
+            update_sky_directions(
+                panel, self.ast_img_show_directions.isChecked() and not coordinate_mode)
+
 
         records = [(slot, record) for slot, record in fit.ast_data_sets.items()
                    if len(record) and record[5] == planet_number]
@@ -6631,7 +6710,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                 symbolSize=fit.pyqt_symbols_size_ast[style_index],
             )
             # Loaded observations remain visible when excluded from the fit.
-            for panel, coordinate_control, ra_control in panels:
+            for (panel, coordinate_control, ra_control), residual_panel in zip(panels, residual_panels):
                 plot_x = east
                 plot_y = north
                 error_x = east_error
@@ -6641,6 +6720,16 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                     plot_y = east if ra_control.isChecked() else north
                     error_x = np.zeros_like(east_error)
                     error_y = east_error if ra_control.isChecked() else north_error
+                if (coordinate_control.isChecked() and result is not None
+                        and len(result[1].get(slot, []))):
+                    # Evaluate residuals at the actual observing dates, using
+                    # the same east/north projection as the displayed data.
+                    model_coordinate = result[1][slot][0 if ra_control.isChecked() else 1]
+                    residual = plot_y - np.asarray(model_coordinate)
+                    residual_panel.plot(plot_x, residual, **style)
+                    residual_panel.addItem(pg.ErrorBarItem(
+                        x=plot_x, y=residual, top=error_y, bottom=error_y,
+                        beam=0., pen=color))
                 panel.plot(plot_x, plot_y, name=record[7], **style)
                 panel.addItem(pg.ErrorBarItem(
                     x=plot_x, y=plot_y, left=error_x, right=error_x,
@@ -6664,8 +6753,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
  
         if clear_plot:
             self.graphicsView_ast_hipp_gaia_residuals.clear()
-            if (self.ast_show_residual_panel.isChecked()
-                    and self.ast_use_plot_ra_dec.isChecked()):
+            if self.ast_use_plot_ra_dec.isChecked():
                 self.graphicsView_ast_hipp_gaia_residuals.addItem(
                     pg.InfiniteLine(pos=0., angle=0, pen=pg.mkPen('gray')))
             p_ast_hipp.plot(clear=True,) 
@@ -6743,14 +6831,14 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                 p_ast_hipp.getViewBox().setAspectLocked(False)
                 
                 if self.ast_plot_ra.isChecked():
-                    p_ast_hipp.setLabel('left', '<html><head/><body><p>&#916; &#945; cos(&#948;) [mas]</p></body></html>', units='',  **self.plot_font_style()) 
+                    p_ast_hipp.setLabel('left', 'Δ RA cos(Dec) [mas]', units='',  **self.plot_font_style()) 
                     p_ast_hipp.setLabel('bottom', '<html><head/><body><p>  BJD [days] </p></body></html>', units='',  **self.plot_font_style())                 
                     yaxis = x_axis
                     yaxis_err = x_axis_err
                     yaxis_model = ast_model_x
                     
                 elif self.ast_plot_dec.isChecked():
-                    p_ast_hipp.setLabel('left', '<html><head/><body><p>&#948; [mas]</p></body></html>', units='',  **self.plot_font_style()) 
+                    p_ast_hipp.setLabel('left', 'Δ Dec [mas]', units='',  **self.plot_font_style()) 
                     p_ast_hipp.setLabel('bottom', '<html><head/><body><p>  BJD [days] </p></body></html>', units='',  **self.plot_font_style())                 
                     yaxis = y_axis
                     yaxis_err = y_axis_err                    
@@ -6808,8 +6896,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
             else:
 
-                p_ast_hipp.setLabel('bottom', '<html><head/><body><p>&#916; &#945; cos(&#948;) [mas]</p></body></html>', units='',  **self.plot_font_style()) 
-                p_ast_hipp.setLabel('left',   '<html><head/><body><p>&#948; [mas]</p></body></html>', units='',  **self.plot_font_style()) 
+                p_ast_hipp.setLabel('bottom', 'Δ RA cos(Dec) [mas]', units='',  **self.plot_font_style()) 
+                p_ast_hipp.setLabel('left',   'Δ Dec [mas]', units='',  **self.plot_font_style()) 
             
                 p_ast_hipp.invertX(True)
                 p_ast_hipp.getViewBox().setAspectLocked(True)
@@ -6977,8 +7065,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
         
         if clear_plot:
             self.graphicsView_ast_hipp_gaia_residuals.clear()
-            if (self.ast_show_residual_panel.isChecked()
-                    and self.ast_use_plot_ra_dec.isChecked()):
+            if self.ast_use_plot_ra_dec.isChecked():
                 self.graphicsView_ast_hipp_gaia_residuals.addItem(
                     pg.InfiniteLine(pos=0., angle=0, pen=pg.mkPen('gray')))
             p_ast_hipp.plot(clear=True,) 
@@ -7058,14 +7145,14 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                 p_ast_hipp.getViewBox().setAspectLocked(False)
                 
                 if self.ast_plot_ra.isChecked():
-                    p_ast_hipp.setLabel('left', '<html><head/><body><p>&#916; &#945; cos(&#948;) [mas]</p></body></html>', units='',  **self.plot_font_style()) 
+                    p_ast_hipp.setLabel('left', 'Δ RA cos(Dec) [mas]', units='',  **self.plot_font_style()) 
                     p_ast_hipp.setLabel('bottom', '<html><head/><body><p>  BJD [days] </p></body></html>', units='',  **self.plot_font_style())                 
                     yaxis = x_axis
                     yaxis_err = x_axis_err
                     yaxis_model = ast_model_x
                     
                 elif self.ast_plot_dec.isChecked():
-                    p_ast_hipp.setLabel('left', '<html><head/><body><p>&#948; [mas]</p></body></html>', units='',  **self.plot_font_style()) 
+                    p_ast_hipp.setLabel('left', 'Δ Dec [mas]', units='',  **self.plot_font_style()) 
                     p_ast_hipp.setLabel('bottom', '<html><head/><body><p>  BJD [days] </p></body></html>', units='',  **self.plot_font_style())                 
                     yaxis = y_axis
                     yaxis_err = y_axis_err                    
@@ -7123,8 +7210,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
             else:
 
-                p_ast_hipp.setLabel('bottom', '<html><head/><body><p>&#916; &#945; cos(&#948;) [mas]</p></body></html>', units='',  **self.plot_font_style()) 
-                p_ast_hipp.setLabel('left',   '<html><head/><body><p>&#948; [mas]</p></body></html>', units='',  **self.plot_font_style()) 
+                p_ast_hipp.setLabel('bottom', 'Δ RA cos(Dec) [mas]', units='',  **self.plot_font_style()) 
+                p_ast_hipp.setLabel('left',   'Δ Dec [mas]', units='',  **self.plot_font_style()) 
             
                 p_ast_hipp.invertX(True)
                 p_ast_hipp.getViewBox().setAspectLocked(True)
@@ -10749,6 +10836,8 @@ Transit duration: %s d
         
     def run_orbital_simulations(self, arbitary=False):
         global fit
+        timeout_sec = (self.evolution_timeout.value()
+                       if self.use_evolution_timeout.isChecked() else None)
 
                          
        # fit.run_stability_last_fit_params(timemax=self.max_time_of_evol.value(), timestep=self.time_step_of_evol.value(), integrator=integrator)      
@@ -10757,7 +10846,7 @@ Transit duration: %s d
             backend = 'rebound' if self.use_rebound.isChecked() else 'swift'
             settings = fit.nbody_rebound if backend == 'rebound' else fit.nbody_swift
             fit = rv.run_stability_arb(
-                fit, timemax=self.max_time_of_evol.value(),
+                fit, timeout_sec=timeout_sec, timemax=self.max_time_of_evol.value(),
                 timestep=self.time_step_of_evol.value(),
                 backend=backend, integrator=settings.integrator,
                 output_step=self.output_time_step_evol.value(),
@@ -10765,7 +10854,7 @@ Transit duration: %s d
                 fixed_steps=self.fixed_time_steps_evol.value())
         else:     
             if self.use_rebound.isChecked():
-                fit = rv.run_stability_rebound(fit, 
+                fit = rv.run_stability_rebound(fit, timeout_sec=timeout_sec,
                 timemax=self.max_time_of_evol.value(), 
                 timestep=self.time_step_of_evol.value() / 365.25, 
                 output_step=self.output_time_step_evol.value(),
@@ -10784,7 +10873,7 @@ Transit duration: %s d
                 )
             else:
                 
-                fit = rv.run_stability(fit, timemax=self.max_time_of_evol.value(), timestep=self.time_step_of_evol.value(), 
+                fit = rv.run_stability(fit, timeout_sec=timeout_sec, timemax=self.max_time_of_evol.value(), timestep=self.time_step_of_evol.value(), 
                 integrator=fit.nbody_swift.integrator,   
                 output_step=self.output_time_step_evol.value(),                             
                 use_fixed_steps = self.use_fixed_time_steps.isChecked(),
@@ -10905,6 +10994,10 @@ Transit duration: %s d
         backend = 'rebound' if self.use_rebound.isChecked() else 'swift'
         settings = fit.nbody_rebound if backend == 'rebound' else fit.nbody_swift
         options['integrator'] = settings.integrator
+        fit.use_evolution_timeout = self.use_evolution_timeout.isChecked()
+        fit.evolution_timeout = self.evolution_timeout.value()
+        options['timeout_sec'] = (
+            fit.evolution_timeout if fit.use_evolution_timeout else None)
         if arbitary:
             operation = 'stability_arb'
             options['backend'] = backend
@@ -15607,7 +15700,6 @@ Please install via 'pip install ttvfast'.
         self.radioButton_show_gaia.toggled.connect(self.update_ast_plots)
         self.radioButton_show_hipp.toggled.connect(self.update_ast_plots)
         self.radioButton_show_ast_combined.toggled.connect(self.update_ast_plots)
-        self.ast_show_residual_panel.toggled.connect(self.update_ast_plots)
         self.ast_show_binned.toggled.connect(self.update_ast_plots)
         self.ast_show_unbinned.toggled.connect(self.update_ast_plots)
         self.ast_time_bin_width.valueChanged.connect(self.update_ast_plots)
@@ -15675,6 +15767,11 @@ Please install via 'pip install ttvfast'.
         #self.ast_apply_mean_period.stateChanged.connect(self.update_ast_plots)
 
         #self.ast_subtract_mean.stateChanged.connect(self.update_ast_plots)
+        from astrometry_phase_drag import PhaseDragFilter
+        self.astrometry_phase_drags = [PhaseDragFilter(
+            self.graphicsView_timeseries_ast_hipp_gaia, self.ast_phase_slider,
+            lambda: self.ast_use_plot_ra_dec.isChecked() and self.ast_show_phased.isChecked())]
+        self.ast_img_show_directions.toggled.connect(self.update_ast_plots)
         self.ast_img_lock_aspect.toggled.connect(self.update_ast_plots)
         self.ast_plot_autorange.stateChanged.connect(self.update_ast_plots)
         self.ast_legend.stateChanged.connect(self.update_ast_plots)
@@ -16127,6 +16224,7 @@ Please install via 'pip install ttvfast'.
 
         self.buttonGroup_use_rho_aR.buttonToggled.connect(
             lambda button, checked: self.set_aR() if checked else None)
+        self.use_evolution_timeout.toggled.connect(self.evolution_timeout.setEnabled)
         self.radioButton_ewm.toggled.connect(self.set_hkl)
 #        self.radioButton_hkl.toggled.connect(self.set_hkl)
         self.radioButton_KP.toggled.connect(self.set_kp_ma)

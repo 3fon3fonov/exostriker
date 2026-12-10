@@ -1144,19 +1144,41 @@
              <layout class="QGridLayout" name="gridLayout_446">
               <item row="0" column="0">
                <layout class="QGridLayout" name="gridLayout_445">
-                <property name="leftMargin"><number>0</number></property>
-                <property name="topMargin"><number>0</number></property>
-                <property name="rightMargin"><number>0</number></property>
-                <property name="bottomMargin"><number>0</number></property>
-                <property name="verticalSpacing"><number>0</number></property>
+                <property name="leftMargin">
+                 <number>0</number>
+                </property>
+                <property name="topMargin">
+                 <number>0</number>
+                </property>
+                <property name="rightMargin">
+                 <number>0</number>
+                </property>
+                <property name="bottomMargin">
+                 <number>0</number>
+                </property>
+                <property name="verticalSpacing">
+                 <number>0</number>
+                </property>
                 <item row="0" column="0">
                  <widget class="PlotWidget" name="graphicsView_timeseries_ast_hipp_gaia"/>
                 </item>
                 <item row="1" column="0">
                  <widget class="PlotWidget" name="graphicsView_ast_hipp_gaia_residuals">
-                  <property name="visible"><bool>false</bool></property>
-                  <property name="minimumSize"><size><width>0</width><height>90</height></size></property>
-                  <property name="maximumSize"><size><width>16777215</width><height>150</height></size></property>
+                  <property name="minimumSize">
+                   <size>
+                    <width>0</width>
+                    <height>90</height>
+                   </size>
+                  </property>
+                  <property name="maximumSize">
+                   <size>
+                    <width>16777215</width>
+                    <height>150</height>
+                   </size>
+                  </property>
+                  <property name="visible">
+                   <bool>false</bool>
+                  </property>
                  </widget>
                 </item>
                </layout>
@@ -1237,7 +1259,6 @@
                   </attribute>
                  </widget>
                 </item>
-
                 <item row="0" column="4">
                  <widget class="QCheckBox" name="ast_use_plot_ra_dec">
                   <property name="text">
@@ -1254,8 +1275,12 @@
                 </item>
                 <item row="0" column="8">
                  <widget class="QPushButton" name="astrometry_periodogram_button">
-                  <property name="text"><string>Peridogram</string></property>
-                  <property name="toolTip"><string>Open a separate circular likelihood periodogram for selected Hipparcos/Gaia epoch astrometry, using catalogue single-star residuals or current model O−C.</string></property>
+                  <property name="toolTip">
+                   <string>Open a separate circular likelihood periodogram for selected Hipparcos/Gaia epoch astrometry, using catalogue single-star residuals or current model O−C.</string>
+                  </property>
+                  <property name="text">
+                   <string>Peridogram</string>
+                  </property>
                  </widget>
                 </item>
                </layout>
@@ -1269,6 +1294,37 @@
              <layout class="QGridLayout" name="gridLayout_420">
               <item row="0" column="0">
                <layout class="QGridLayout" name="gridLayout_421">
+                <property name="leftMargin">
+                 <number>0</number>
+                </property>
+                <property name="topMargin">
+                 <number>0</number>
+                </property>
+                <property name="rightMargin">
+                 <number>0</number>
+                </property>
+                <property name="bottomMargin">
+                 <number>0</number>
+                </property>
+                <property name="verticalSpacing">
+                 <number>0</number>
+                </property>
+                <item row="1" column="0">
+                 <widget class="PlotWidget" name="graphicsView_ast_img_residuals">
+                  <property name="minimumSize">
+                   <size>
+                    <width>0</width>
+                    <height>90</height>
+                   </size>
+                  </property>
+                  <property name="maximumSize">
+                   <size>
+                    <width>16777215</width>
+                    <height>150</height>
+                   </size>
+                  </property>
+                 </widget>
+                </item>
                 <item row="0" column="0">
                  <widget class="PlotWidget" name="graphicsView_timeseries_ast_o_c"/>
                 </item>
@@ -1334,22 +1390,31 @@
                   </property>
                  </widget>
                 </item>
-               
                 <item row="0" column="3">
                  <widget class="QCheckBox" name="ast_img_use_plot_ra_dec">
-                  <property name="text"><string>plot RA/Dec</string></property>
-                  <property name="toolTip"><string>Plot the selected coordinate against time instead of the sky-plane orbit.</string></property>
+                  <property name="toolTip">
+                   <string>Plot the selected coordinate against time instead of the sky-plane orbit.</string>
+                  </property>
+                  <property name="text">
+                   <string>plot RA/Dec</string>
+                  </property>
                  </widget>
                 </item>
                 <item row="0" column="4">
                  <widget class="QRadioButton" name="ast_img_plot_ra">
-                  <property name="text"><string>RA</string></property>
-                  <property name="checked"><bool>true</bool></property>
+                  <property name="text">
+                   <string>RA</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
                  </widget>
                 </item>
                 <item row="0" column="5">
                  <widget class="QRadioButton" name="ast_img_plot_dec">
-                  <property name="text"><string>Dec</string></property>
+                  <property name="text">
+                   <string>Dec</string>
+                  </property>
                  </widget>
                 </item>
                </layout>
@@ -1363,6 +1428,37 @@
              <layout class="QGridLayout" name="gridLayout_423">
               <item row="0" column="0">
                <layout class="QGridLayout" name="gridLayout_424">
+                <property name="leftMargin">
+                 <number>0</number>
+                </property>
+                <property name="topMargin">
+                 <number>0</number>
+                </property>
+                <property name="rightMargin">
+                 <number>0</number>
+                </property>
+                <property name="bottomMargin">
+                 <number>0</number>
+                </property>
+                <property name="verticalSpacing">
+                 <number>0</number>
+                </property>
+                <item row="1" column="0">
+                 <widget class="PlotWidget" name="graphicsView_ast_img_plain_residuals">
+                  <property name="minimumSize">
+                   <size>
+                    <width>0</width>
+                    <height>90</height>
+                   </size>
+                  </property>
+                  <property name="maximumSize">
+                   <size>
+                    <width>16777215</width>
+                    <height>150</height>
+                   </size>
+                  </property>
+                 </widget>
+                </item>
                 <item row="0" column="0">
                  <widget class="PlotWidget" name="graphicsView_timeseries_ast"/>
                 </item>
@@ -1402,7 +1498,6 @@
                   </property>
                  </widget>
                 </item>
-
                 <item row="0" column="1">
                  <widget class="QComboBox" name="ast_comboBox_pl"/>
                 </item>
@@ -1429,22 +1524,31 @@
                   </property>
                  </widget>
                 </item>
-               
                 <item row="0" column="3">
                  <widget class="QCheckBox" name="ast_img_plain_use_plot_ra_dec">
-                  <property name="text"><string>plot RA/Dec</string></property>
-                  <property name="toolTip"><string>Plot the selected coordinate against time instead of the sky-plane orbit.</string></property>
+                  <property name="toolTip">
+                   <string>Plot the selected coordinate against time instead of the sky-plane orbit.</string>
+                  </property>
+                  <property name="text">
+                   <string>plot RA/Dec</string>
+                  </property>
                  </widget>
                 </item>
                 <item row="0" column="4">
                  <widget class="QRadioButton" name="ast_img_plain_plot_ra">
-                  <property name="text"><string>RA</string></property>
-                  <property name="checked"><bool>true</bool></property>
+                  <property name="text">
+                   <string>RA</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
                  </widget>
                 </item>
                 <item row="0" column="5">
                  <widget class="QRadioButton" name="ast_img_plain_plot_dec">
-                  <property name="text"><string>Dec</string></property>
+                  <property name="text">
+                   <string>Dec</string>
+                  </property>
                  </widget>
                 </item>
                </layout>
@@ -25123,7 +25227,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_1">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_1">
                     <property name="leftMargin">
                      <number>1</number>
@@ -25186,50 +25290,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_1">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_1">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -25241,35 +25321,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_1">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -25281,6 +25361,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -25295,50 +25399,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_1">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_1">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -25350,35 +25430,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_1">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -25390,6 +25470,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -28584,7 +28688,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_2">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_2">
                     <property name="leftMargin">
                      <number>1</number>
@@ -28647,50 +28751,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_2">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_2">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -28702,35 +28782,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_2">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -28742,6 +28822,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -28756,50 +28860,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_2">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_2">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -28811,35 +28891,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_2">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -28851,6 +28931,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -32032,7 +32136,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_3">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_3">
                     <property name="leftMargin">
                      <number>1</number>
@@ -32095,50 +32199,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_3">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_3">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -32150,35 +32230,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_3">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -32190,6 +32270,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -32204,50 +32308,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_3">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_3">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -32259,35 +32339,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_3">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -32299,6 +32379,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -35393,7 +35497,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_4">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_4">
                     <property name="leftMargin">
                      <number>1</number>
@@ -35456,50 +35560,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_4">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_4">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -35511,35 +35591,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_4">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -35551,6 +35631,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -35565,50 +35669,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_4">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_4">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -35620,35 +35700,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_4">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -35660,6 +35740,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -38772,7 +38876,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_5">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_5">
                     <property name="leftMargin">
                      <number>1</number>
@@ -38835,50 +38939,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_5">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_5">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -38890,35 +38970,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_5">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -38930,6 +39010,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -38944,50 +39048,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_5">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_5">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -38999,35 +39079,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_5">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -39039,6 +39119,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -42151,7 +42255,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_6">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_6">
                     <property name="leftMargin">
                      <number>1</number>
@@ -42214,50 +42318,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_6">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_6">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -42269,35 +42349,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_6">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -42309,6 +42389,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -42323,50 +42427,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_6">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_6">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -42378,35 +42458,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_6">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -42418,6 +42498,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -45530,7 +45634,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_7">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_7">
                     <property name="leftMargin">
                      <number>1</number>
@@ -45593,50 +45697,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_7">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_7">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -45648,35 +45728,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_7">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -45688,6 +45768,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -45702,50 +45806,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_7">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_7">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -45757,35 +45837,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_7">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -45797,6 +45877,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -48909,7 +49013,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_8">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_8">
                     <property name="leftMargin">
                      <number>1</number>
@@ -48972,50 +49076,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_8">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_8">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -49027,35 +49107,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_8">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -49067,6 +49147,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -49081,50 +49185,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_8">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_8">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -49136,35 +49216,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_8">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -49176,6 +49256,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -52270,7 +52374,7 @@
                   <string>Mix</string>
                  </attribute>
                  <layout class="QGridLayout" name="mix_prior_layout_9">
-                  <item row="0" column="0" alignment="Qt::AlignLeft|Qt::AlignTop">
+                  <item row="0" column="0">
                    <layout class="QGridLayout" name="mix_prior_fields_9">
                     <property name="leftMargin">
                      <number>1</number>
@@ -52333,50 +52437,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>sin(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>sin(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="1">
                      <widget class="QCheckBox" name="mix_sin_enabled_9">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Density proportional to sin(i): isotropic orbital orientations, uniform in cos(i). Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="2">
                      <widget class="DoubleSpinBox" name="mix_sin_min_9">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -52388,35 +52468,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="1" column="3">
                      <widget class="DoubleSpinBox" name="mix_sin_max_9">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -52428,6 +52508,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -52442,50 +52546,26 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
-                      <property name="text">
-                       <string>cos(i) [deg]</string>
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string>cos(i) [deg]</string>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="1">
                      <widget class="QCheckBox" name="mix_cos_enabled_9">
-                      <property name="text">
-                       <string />
-                      </property>
                       <property name="toolTip">
                        <string>Uniform in cos(i), equivalently density proportional to sin(i) in inclination. Isotropic orbital orientations on 0–180 degrees. Applies only to a fitted planetary inclination. Select one prior family; minimum must be less than maximum.</string>
+                      </property>
+                      <property name="text">
+                       <string/>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="2">
                      <widget class="DoubleSpinBox" name="mix_cos_min_9">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -52497,35 +52577,35 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>0.000000000000000</double>
                       </property>
                      </widget>
                     </item>
                     <item row="2" column="3">
                      <widget class="DoubleSpinBox" name="mix_cos_max_9">
-                      <property name="font">
-                       <font>
-                        <pointsize>9</pointsize>
-                        <italic>false</italic>
-                        <bold>false</bold>
-                        <stylestrategy>PreferDefault</stylestrategy>
-                        <kerning>true</kerning>
-                       </font>
-                      </property>
-                      <property name="decimals">
-                       <number>6</number>
-                      </property>
-                      <property name="minimum">
-                       <double>0.000000</double>
-                      </property>
-                      <property name="maximum">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="value">
-                       <double>180.000000</double>
-                      </property>
-                      <property name="toolTip">
-                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
-                      </property>
                       <property name="minimumSize">
                        <size>
                         <width>125</width>
@@ -52537,6 +52617,30 @@
                         <width>125</width>
                         <height>16777215</height>
                        </size>
+                      </property>
+                      <property name="font">
+                       <font>
+                        <pointsize>9</pointsize>
+                        <italic>false</italic>
+                        <bold>false</bold>
+                        <stylestrategy>PreferDefault</stylestrategy>
+                        <kerning>true</kerning>
+                       </font>
+                      </property>
+                      <property name="toolTip">
+                       <string>Prior support in degrees. Its intersection with inclination Bounds must have positive width.</string>
+                      </property>
+                      <property name="decimals">
+                       <number>6</number>
+                      </property>
+                      <property name="minimum">
+                       <double>0.000000000000000</double>
+                      </property>
+                      <property name="maximum">
+                       <double>180.000000000000000</double>
+                      </property>
+                      <property name="value">
+                       <double>180.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -65848,16 +65952,6 @@
              <layout class="QGridLayout" name="gridLayout_225">
               <item row="0" column="0">
                <layout class="QGridLayout" name="gridLayout_2">
-                <item row="8" column="4">
-                 <widget class="QRadioButton" name="radioButton_Rebound_ias15">
-                  <property name="text">
-                   <string>ias15</string>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_Rebound_integrators</string>
-                  </attribute>
-                 </widget>
-                </item>
                 <item row="5" column="0">
                  <widget class="QCheckBox" name="use_swift">
                   <property name="text">
@@ -65865,26 +65959,6 @@
                   </property>
                   <property name="checked">
                    <bool>true</bool>
-                  </property>
-                  <property name="autoExclusive">
-                   <bool>true</bool>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_use_nbody_pack</string>
-                  </attribute>
-                 </widget>
-                </item>
-                <item row="5" column="3" rowspan="4">
-                 <widget class="Line" name="line_29">
-                  <property name="orientation">
-                   <enum>Qt::Vertical</enum>
-                  </property>
-                 </widget>
-                </item>
-                <item row="5" column="4">
-                 <widget class="QCheckBox" name="use_rebound">
-                  <property name="text">
-                   <string>Rebound</string>
                   </property>
                   <property name="autoExclusive">
                    <bool>true</bool>
@@ -65902,26 +65976,6 @@
                   <property name="checked">
                    <bool>true</bool>
                   </property>
-                 </widget>
-                </item>
-                <item row="7" column="4">
-                 <widget class="QRadioButton" name="radioButton_Rebound_Mercurius">
-                  <property name="text">
-                   <string>Mercurius</string>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_Rebound_integrators</string>
-                  </attribute>
-                 </widget>
-                </item>
-                <item row="9" column="4">
-                 <widget class="QRadioButton" name="radioButton_Rebound_janus">
-                  <property name="text">
-                   <string>janus</string>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_Rebound_integrators</string>
-                  </attribute>
                  </widget>
                 </item>
                 <item row="0" column="1">
@@ -66012,19 +66066,6 @@
                   </property>
                  </widget>
                 </item>
-                <item row="6" column="4">
-                 <widget class="QRadioButton" name="radioButton_Rebound_WHfast">
-                  <property name="text">
-                   <string>WHfast</string>
-                  </property>
-                  <property name="checked">
-                   <bool>true</bool>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_Rebound_integrators</string>
-                  </attribute>
-                 </widget>
-                </item>
                 <item row="7" column="0">
                  <widget class="QRadioButton" name="radioButton_MVS">
                   <property name="font">
@@ -66070,25 +66111,6 @@
                   </property>
                  </widget>
                 </item>
-                <item row="2" column="4">
-                 <widget class="QDoubleSpinBox" name="fixed_time_steps_evol">
-                  <property name="decimals">
-                   <number>0</number>
-                  </property>
-                  <property name="minimum">
-                   <double>100.000000000000000</double>
-                  </property>
-                  <property name="maximum">
-                   <double>1000000.000000000000000</double>
-                  </property>
-                  <property name="singleStep">
-                   <double>100.000000000000000</double>
-                  </property>
-                  <property name="value">
-                   <double>1000.000000000000000</double>
-                  </property>
-                 </widget>
-                </item>
                 <item row="6" column="0">
                  <widget class="QRadioButton" name="radioButton_SyMBA">
                   <property name="font">
@@ -66130,31 +66152,11 @@
                   </property>
                  </widget>
                 </item>
-                <item row="10" column="4">
-                 <widget class="QRadioButton" name="radioButton_Rebound_trace">
-                  <property name="text">
-                   <string>trace</string>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_Rebound_integrators</string>
-                  </attribute>
-                 </widget>
-                </item>
                 <item row="2" column="0">
                  <widget class="QLabel" name="label_823">
                   <property name="text">
                    <string>Output time step [yr]</string>
                   </property>
-                 </widget>
-                </item>
-                <item row="11" column="4">
-                 <widget class="QRadioButton" name="radioButton_Rebound_saba">
-                  <property name="text">
-                   <string>saba</string>
-                  </property>
-                  <attribute name="buttonGroup">
-                   <string notr="true">buttonGroup_Rebound_integrators</string>
-                  </attribute>
                  </widget>
                 </item>
                 <item row="10" column="0">
@@ -66207,6 +66209,140 @@
                   </property>
                  </widget>
                 </item>
+                <item row="1" column="2">
+                 <widget class="QCheckBox" name="use_evolution_timeout">
+                  <property name="toolTip">
+                   <string>Limit wall-clock runtime for SWIFT and REBOUND. Uncheck for no runtime limit.</string>
+                  </property>
+                  <property name="text">
+                   <string>Runtime timeout [s]</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item row="1" column="3">
+                 <widget class="QDoubleSpinBox" name="evolution_timeout">
+                  <property name="decimals">
+                   <number>2</number>
+                  </property>
+                  <property name="minimum">
+                   <double>0.010000000000000</double>
+                  </property>
+                  <property name="maximum">
+                   <double>1000000000.000000000000000</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>100.000000000000000</double>
+                  </property>
+                  <property name="value">
+                   <double>1000.000000000000000</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="2" column="3">
+                 <widget class="QDoubleSpinBox" name="fixed_time_steps_evol">
+                  <property name="decimals">
+                   <number>0</number>
+                  </property>
+                  <property name="minimum">
+                   <double>100.000000000000000</double>
+                  </property>
+                  <property name="maximum">
+                   <double>1000000.000000000000000</double>
+                  </property>
+                  <property name="singleStep">
+                   <double>100.000000000000000</double>
+                  </property>
+                  <property name="value">
+                   <double>1000.000000000000000</double>
+                  </property>
+                 </widget>
+                </item>
+                <item row="5" column="3">
+                 <widget class="QCheckBox" name="use_rebound">
+                  <property name="text">
+                   <string>Rebound</string>
+                  </property>
+                  <property name="autoExclusive">
+                   <bool>true</bool>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_use_nbody_pack</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="6" column="3">
+                 <widget class="QRadioButton" name="radioButton_Rebound_WHfast">
+                  <property name="text">
+                   <string>WHfast</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_Rebound_integrators</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="7" column="3">
+                 <widget class="QRadioButton" name="radioButton_Rebound_Mercurius">
+                  <property name="text">
+                   <string>Mercurius</string>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_Rebound_integrators</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="8" column="3">
+                 <widget class="QRadioButton" name="radioButton_Rebound_ias15">
+                  <property name="text">
+                   <string>ias15</string>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_Rebound_integrators</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="9" column="3">
+                 <widget class="QRadioButton" name="radioButton_Rebound_janus">
+                  <property name="text">
+                   <string>janus</string>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_Rebound_integrators</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="10" column="3">
+                 <widget class="QRadioButton" name="radioButton_Rebound_trace">
+                  <property name="text">
+                   <string>trace</string>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_Rebound_integrators</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="11" column="3">
+                 <widget class="QRadioButton" name="radioButton_Rebound_saba">
+                  <property name="text">
+                   <string>saba</string>
+                  </property>
+                  <attribute name="buttonGroup">
+                   <string notr="true">buttonGroup_Rebound_integrators</string>
+                  </attribute>
+                 </widget>
+                </item>
+                <item row="5" column="2" rowspan="7">
+                 <widget class="Line" name="line_29">
+                  <property name="orientation">
+                   <enum>Qt::Vertical</enum>
+                  </property>
+                 </widget>
+                </item>
                </layout>
               </item>
               <item row="0" column="1">
@@ -66216,21 +66352,8 @@
                 </property>
                 <property name="sizeHint" stdset="0">
                  <size>
-                  <width>354</width>
+                  <width>229</width>
                   <height>20</height>
-                 </size>
-                </property>
-               </spacer>
-              </item>
-              <item row="1" column="0">
-               <spacer name="verticalSpacer_15">
-                <property name="orientation">
-                 <enum>Qt::Vertical</enum>
-                </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>20</width>
-                  <height>88</height>
                  </size>
                 </property>
                </spacer>
@@ -78790,13 +78913,15 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
+                      <property name="toolTip">
+                       <string>Show the O−C residual panel below RV time-series and phased plots.</string>
+                      </property>
                       <property name="text">
                        <string>O−C subpanel</string>
                       </property>
                       <property name="checked">
                        <bool>true</bool>
                       </property>
-                     <property name="toolTip"><string>Show the O−C residual panel below RV time-series and phased plots.</string></property>
                      </widget>
                     </item>
                     <item row="3" column="0">
@@ -81820,6 +81945,9 @@
                         <kerning>true</kerning>
                        </font>
                       </property>
+                      <property name="toolTip">
+                       <string>Show the O−C residual panel below transit time-series and phased plots.</string>
+                      </property>
                       <property name="text">
                        <string>O−C subpanel</string>
                       </property>
@@ -81829,7 +81957,6 @@
                       <property name="checked">
                        <bool>true</bool>
                       </property>
-                     <property name="toolTip"><string>Show the O−C residual panel below transit time-series and phased plots.</string></property>
                      </widget>
                     </item>
                     <item row="10" column="0" colspan="3">
@@ -84238,10 +84365,12 @@
                 </item>
                 <item row="17" column="0">
                  <widget class="QRadioButton" name="ast_phase_period">
+                  <property name="enabled">
+                   <bool>false</bool>
+                  </property>
                   <property name="toolTip">
                    <string>Show folded time in days from zero to the selected orbital period.</string>
                   </property>
-                  <property name="enabled"><bool>false</bool></property>
                   <property name="text">
                    <string>Period [days]</string>
                   </property>
@@ -84324,7 +84453,6 @@
                   </attribute>
                  </widget>
                 </item>
-
                 <item row="0" column="0" colspan="2">
                  <widget class="QCheckBox" name="ast_legend">
                   <property name="font">
@@ -84432,16 +84560,18 @@
                   <property name="text">
                    <string>Orbital phase</string>
                   </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
                   <attribute name="buttonGroup">
                    <string notr="true">buttonGroup_ast_phase_space</string>
                   </attribute>
-                 <property name="checked"><bool>true</bool></property>
                  </widget>
                 </item>
                 <item row="3" column="2">
                  <widget class="QLabel" name="label_49">
                   <property name="text">
-                   <string> </string>
+                   <string/>
                   </property>
                  </widget>
                 </item>
@@ -84458,17 +84588,23 @@
                   </attribute>
                  </widget>
                 </item>
-                               <item row="15" column="0" colspan="3">
+                <item row="15" column="0" colspan="3">
                  <widget class="QCheckBox" name="ast_show_phased">
-                  <property name="enabled"><bool>false</bool></property>
-                  <property name="text"><string>Show phased plots</string></property>
-                  <property name="toolTip"><string>Fold RA/Dec data, model, residuals, and bins using the selected planet. When unchecked, show observation times in BJD. Choose orbital phase or time within one period when checked.</string></property>
+                  <property name="enabled">
+                   <bool>false</bool>
+                  </property>
+                  <property name="toolTip">
+                   <string>Fold RA/Dec data, model, residuals, and bins using the selected planet. When unchecked, show observation times in BJD. Choose orbital phase or time within one period when checked.</string>
+                  </property>
+                  <property name="text">
+                   <string>Show phased plots</string>
+                  </property>
                  </widget>
                 </item>
-</layout>
+               </layout>
               </item>
               <item row="0" column="2">
-               <layout class="QGridLayout" name="gridLayout_429" rowstretch="0,0,0,0,0,0,0,0,0,0">
+               <layout class="QGridLayout" name="gridLayout_429" rowstretch="0,0,0,0,0,0,0,0,0,0,0,0,0,0">
                 <property name="horizontalSpacing">
                  <number>0</number>
                 </property>
@@ -84904,27 +85040,41 @@
                 </item>
                 <item row="10" column="0" colspan="3">
                  <widget class="QCheckBox" name="ast_show_raw_data">
+                  <property name="toolTip">
+                   <string>Show the scan-projected data instead of the orbital reconstruction. Unchecked keeps the single-star-standard-model-corrected orbital view. The O−C subpanel is controlled separately.</string>
+                  </property>
                   <property name="text">
                    <string>Show Raw Data</string>
                   </property>
                   <property name="checked">
                    <bool>false</bool>
                   </property>
-                 <property name="toolTip"><string>Show the scan-projected data instead of the orbital reconstruction. Unchecked keeps the single-star-standard-model-corrected orbital view. The O−C subpanel is controlled separately.</string></property>
-                 </widget>
-                </item>
-                <item row="11" column="0" colspan="3">
-                 <widget class="QCheckBox" name="ast_show_residual_panel">
-                  <property name="text"><string>O−C subpanel</string></property>
-                  <property name="toolTip"><string>Show observed minus computed RA/Dec below the main plot, with linked BJD or orbital-phase axes. Supports Gaia, Hipparcos, and combined plots with the same bin controls.</string></property>
-                  <property name="checked"><bool>true</bool></property>
                  </widget>
                 </item>
                 <item row="12" column="0" colspan="3">
                  <widget class="QCheckBox" name="ast_img_lock_aspect">
-                  <property name="text"><string>Imaging: lock aspect ratio</string></property>
-                  <property name="toolTip"><string>Keep equal RA and Dec scales (1:1) in imaging sky-plane plots, including mirrored plots. Does not constrain RA/Dec against time.</string></property>
-                  <property name="checked"><bool>false</bool></property>
+                  <property name="toolTip">
+                   <string>Keep equal RA and Dec scales (1:1) in imaging sky-plane plots, including mirrored plots. Does not constrain RA/Dec against time.</string>
+                  </property>
+                  <property name="text">
+                   <string>Imaging: lock aspect ratio</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
+                 </widget>
+                </item>
+                <item row="13" column="0" colspan="3">
+                 <widget class="QCheckBox" name="ast_img_show_directions">
+                  <property name="toolTip">
+                   <string>Show the north and east directions on relative and absolute astrometry sky-plane plots. Hidden when plotting coordinates against time.</string>
+                  </property>
+                  <property name="text">
+                   <string>Show North / East (relative and absolute)</string>
+                  </property>
+                  <property name="checked">
+                   <bool>true</bool>
+                  </property>
                  </widget>
                 </item>
                </layout>
@@ -92860,17 +93010,43 @@
         </item>
         <item row="9" column="0">
          <widget class="QLabel" name="label_logposterior">
-          <property name="font"><font><pointsize>9</pointsize></font></property>
-          <property name="toolTip"><string>Data log likelihood plus the joint log prior, using the same priors and bounds as the optimizer. AIC and BIC use the data likelihood alone.</string></property>
-          <property name="text"><string>lnL + ln prior</string></property>
+          <property name="font">
+           <font>
+            <pointsize>9</pointsize>
+            <italic>false</italic>
+            <bold>false</bold>
+            <stylestrategy>PreferDefault</stylestrategy>
+            <kerning>true</kerning>
+           </font>
+          </property>
+          <property name="toolTip">
+           <string>Data log likelihood plus the joint log prior, using the same priors and bounds as the optimizer. AIC and BIC use the data likelihood alone.</string>
+          </property>
+          <property name="text">
+           <string>lnL + ln prior</string>
+          </property>
          </widget>
         </item>
         <item row="9" column="1">
          <widget class="QLabel" name="value_logposterior">
-          <property name="font"><font><pointsize>9</pointsize></font></property>
-          <property name="toolTip"><string>Log likelihood plus log prior at the current session parameters.</string></property>
-          <property name="text"><string>n.a.</string></property>
-          <property name="textInteractionFlags"><set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByMouse</set></property>
+          <property name="font">
+           <font>
+            <pointsize>9</pointsize>
+            <italic>false</italic>
+            <bold>false</bold>
+            <stylestrategy>PreferDefault</stylestrategy>
+            <kerning>true</kerning>
+           </font>
+          </property>
+          <property name="toolTip">
+           <string>Log likelihood plus log prior at the current session parameters.</string>
+          </property>
+          <property name="text">
+           <string>n.a.</string>
+          </property>
+          <property name="textInteractionFlags">
+           <set>Qt::LinksAccessibleByMouse|Qt::TextSelectableByMouse</set>
+          </property>
          </widget>
         </item>
        </layout>
@@ -131646,15 +131822,29 @@
               </item>
               <item row="1" column="1">
                <layout class="QVBoxLayout" name="relative_parallax_layout">
-                <item><widget class="QLabel" name="relative_parallax_label">
-                 <property name="text"><string>Imaging-only parallax [mas]</string></property>
-                </widget></item>
-                <item><widget class="OptimizerDoubleSpinBox" name="relative_astrometry_parallax">
-                 <property name="toolTip"><string>Positive parallax in mas for imaging-only fits. Fixed during the fit when imaging is used alone. When Hipparcos/Gaia astrometry is also enabled, imaging uses the selected catalogue parallax plus the fitted parallax correction instead. A parallax_mas file header supplies the imaging-only value on import.</string></property>
-                 <property name="decimals"><number>8</number></property>
-                 <property name="minimum"><double>0.000000000000000</double></property>
-                 <property name="maximum"><double>100000.000000000000000</double></property>
-                </widget></item>
+                <item>
+                 <widget class="QLabel" name="relative_parallax_label">
+                  <property name="text">
+                   <string>Imaging-only parallax [mas]</string>
+                  </property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="OptimizerDoubleSpinBox" name="relative_astrometry_parallax">
+                  <property name="toolTip">
+                   <string>Positive parallax in mas for imaging-only fits. Fixed during the fit when imaging is used alone. When Hipparcos/Gaia astrometry is also enabled, imaging uses the selected catalogue parallax plus the fitted parallax correction instead. A parallax_mas file header supplies the imaging-only value on import.</string>
+                  </property>
+                  <property name="decimals">
+                   <number>8</number>
+                  </property>
+                  <property name="minimum">
+                   <double>0.000000000000000</double>
+                  </property>
+                  <property name="maximum">
+                   <double>100000.000000000000000</double>
+                  </property>
+                 </widget>
+                </item>
                </layout>
               </item>
               <item row="0" column="1">
@@ -204788,168 +204978,168 @@
   </connection>
  </connections>
  <buttongroups>
+  <buttongroup name="buttonGroup_use_ast_data_to_planet_2">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_use_ld_13"/>
+  <buttongroup name="buttonGroup_use_ast_data_to_planet_3">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_use_tra_reg_14"/>
+  <buttongroup name="buttonGroup_use_tra_reg_12"/>
   <buttongroup name="buttonGroup_use_tra_reg_9"/>
-  <buttongroup name="buttonGroup_ast_data"/>
+  <buttongroup name="buttonGroup_remove_transit_data"/>
+  <buttongroup name="buttonGroup_use_tra_GP_kernel"/>
   <buttongroup name="buttonGroup_symbol_picker_act"/>
-  <buttongroup name="buttonGroup_color_picker_ttv"/>
-  <buttongroup name="buttonGroup_use_ld_16"/>
-  <buttongroup name="buttonGroup_simplex_or_lm"/>
+  <buttongroup name="buttonGroup_ttv_data"/>
+  <buttongroup name="buttonGroup_use_ld_18"/>
+  <buttongroup name="buttonGroup_use_ld_9"/>
+  <buttongroup name="buttonGroup_omega_dot_opt"/>
+  <buttongroup name="buttonGroup_ast_data_3"/>
+  <buttongroup name="buttonGroup_use_tra_reg_10"/>
+  <buttongroup name="buttonGroup_apply_act_data_options"/>
+  <buttongroup name="buttonGroup_adopt_nest_as_par"/>
+  <buttongroup name="buttonGroup_use_tra_reg_15"/>
+  <buttongroup name="buttonGroup_add_RV_data"/>
+  <buttongroup name="buttonGroup_use_tra_reg_5"/>
+  <buttongroup name="buttonGroup_plot_i_Omega"/>
+  <buttongroup name="buttonGroup_color_picker"/>
+  <buttongroup name="buttonGroup_use_nbody_pack"/>
+  <buttongroup name="buttonGroup_remove_RV_data"/>
+  <buttongroup name="buttonGroup_remove_ast_data_3"/>
+  <buttongroup name="buttonGroup_use_tra_reg_11"/>
+  <buttongroup name="buttonGroup_color_picker_ast"/>
+  <buttongroup name="buttonGroup_remove_ast_data"/>
+  <buttongroup name="buttonGroup_use_ld_20"/>
+  <buttongroup name="buttonGroup_astrometric_parametrisation"/>
   <buttongroup name="buttonGroup_use_GP">
    <property name="exclusive">
     <bool>false</bool>
    </property>
   </buttongroup>
-  <buttongroup name="buttonGroup_use_tra_reg_20"/>
-  <buttongroup name="buttonGroup_symbol_picker_ttv"/>
-  <buttongroup name="buttonGroup_use_ld_7"/>
-  <buttongroup name="buttonGroup_use_tra_reg_19"/>
+  <buttongroup name="buttonGroup_use_plmass"/>
+  <buttongroup name="buttonGroup_use_ld_14"/>
   <buttongroup name="buttonGroup_use_ld_11"/>
+  <buttongroup name="buttonGroup_use_tra_reg_6"/>
+  <buttongroup name="buttonGroup_apply_tra_data_options"/>
+  <buttongroup name="buttonGroup_adopt_mcmc_as_err"/>
+  <buttongroup name="buttonGroup_use_tra_reg_2"/>
+  <buttongroup name="buttonGroup_remove_ast_data_2"/>
   <buttongroup name="buttonGroup_use_ld_1"/>
+  <buttongroup name="buttonGroup_symbol_picker_ast"/>
+  <buttongroup name="buttonGroup_use_tra_reg_18"/>
+  <buttongroup name="buttonGroup_TTV_plot_Ntra_BJD"/>
+  <buttongroup name="buttonGroup_ast_data"/>
+  <buttongroup name="buttonGroup_energy"/>
+  <buttongroup name="buttonGroup_ei_eo_sincos"/>
+  <buttongroup name="buttonGroup_AMD_stab_opt"/>
+  <buttongroup name="buttonGroup_use_ld_17"/>
+  <buttongroup name="buttonGroup_color_picker_act"/>
+  <buttongroup name="buttonGroup_ast_data_2"/>
+  <buttongroup name="buttonGroup_use_ld_6"/>
+  <buttongroup name="buttonGroup_AMD_satb_NS"/>
   <buttongroup name="buttonGroup_use_img_hipp_ast">
    <property name="exclusive">
     <bool>false</bool>
    </property>
   </buttongroup>
   <buttongroup name="buttonGroup_use_ld_3"/>
-  <buttongroup name="buttonGroup_use_tra_reg_2"/>
-  <buttongroup name="buttonGroup_ast_data_2"/>
-  <buttongroup name="buttonGroup_remove_activity_data"/>
-  <buttongroup name="buttonGroup_use_ld_17"/>
+  <buttongroup name="buttonGroup_use_tra_reg_19"/>
+  <buttongroup name="buttonGroup_use_rho_aR"/>
+  <buttongroup name="buttonGroup_theta_fold"/>
+  <buttongroup name="buttonGroup_samp_corr"/>
+  <buttongroup name="buttonGroup_use_tra_reg_20"/>
   <buttongroup name="buttonGroup_use_ast_plot_RA_Dec"/>
-  <buttongroup name="buttonGroup_use_ld_2"/>
-  <buttongroup name="buttonGroup_ast_phase_space"/>
-  <buttongroup name="buttonGroup_use_tra_reg_12"/>
-  <buttongroup name="buttonGroup_use">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_use_ast_data_to_planet_2">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_use_tra_reg_13"/>
-  <buttongroup name="buttonGroup_use_nbody_pack"/>
-  <buttongroup name="buttonGroup_use_ld_20"/>
-  <buttongroup name="buttonGroup_use_ld_13"/>
-  <buttongroup name="buttonGroup_ast_display_mission"/>
-  <buttongroup name="buttonGroup_symbol_picker"/>
-  <buttongroup name="buttonGroup_remove_ast_data"/>
-  <buttongroup name="buttonGroup_use_tra_reg_3"/>
-  <buttongroup name="buttonGroup_add_RV_data"/>
-  <buttongroup name="buttonGroup_use_ld_5"/>
-  <buttongroup name="buttonGroup_use_ld_6"/>
-  <buttongroup name="buttonGroup_color_picker"/>
-  <buttongroup name="buttonGroup_dom_fold"/>
-  <buttongroup name="buttonGroup_type_fit"/>
-  <buttongroup name="buttonGroup_remove_ast_data_2"/>
   <buttongroup name="buttonGroup_use_tra_data_GP">
    <property name="exclusive">
     <bool>false</bool>
    </property>
   </buttongroup>
-  <buttongroup name="buttonGroup_use_tra_reg_7"/>
-  <buttongroup name="buttonGroup_test_arb_conf_kp_ma"/>
-  <buttongroup name="buttonGroup_use_ld_12"/>
-  <buttongroup name="buttonGroup_use_plmass"/>
-  <buttongroup name="buttonGroup_remove_ttv_data"/>
-  <buttongroup name="buttonGroup_samp_corr"/>
-  <buttongroup name="buttonGroup_symbol_picker_ast"/>
-  <buttongroup name="buttonGroup_energy"/>
-  <buttongroup name="buttonGroup_use_ld_10"/>
+  <buttongroup name="buttonGroup_use_ld_16"/>
+  <buttongroup name="buttonGroup_use_ld_2"/>
   <buttongroup name="buttonGroup_use_tra_reg_1"/>
-  <buttongroup name="buttonGroup_AMD_satb_NS"/>
-  <buttongroup name="buttonGroup_adopt_mcmc_as_par"/>
-  <buttongroup name="buttonGroup_use_planets">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_use_tra_reg_6"/>
-  <buttongroup name="buttonGroup_use_ld_19"/>
-  <buttongroup name="buttonGroup_omega_dot_opt"/>
-  <buttongroup name="buttonGroup_use_tra_reg_11"/>
-  <buttongroup name="buttonGroup_remove_ast_data_3"/>
   <buttongroup name="buttonGroup_use_tra_reg_4"/>
-  <buttongroup name="buttonGroup_adopt_mcmc_as_err"/>
-  <buttongroup name="buttonGroup_adopt_nest_as_err"/>
-  <buttongroup name="buttonGroup_AMD_stab_mcmc"/>
-  <buttongroup name="buttonGroup_use_RV_GP_kernel">
-   <property name="exclusive">
-    <bool>true</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_use_ld_8"/>
-  <buttongroup name="buttonGroup_use_ld_18"/>
-  <buttongroup name="buttonGroup_use_tra_reg_15"/>
-  <buttongroup name="buttonGroup_mixed_fitting">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_adopt_nest_as_par"/>
-  <buttongroup name="buttonGroup_activity_data"/>
-  <buttongroup name="buttonGroup_use_tra_reg_18"/>
-  <buttongroup name="buttonGroup_standard_astrometry"/>
-  <buttongroup name="buttonGroup_f77_or_scipy"/>
-  <buttongroup name="buttonGroup_plot_i_Omega"/>
-  <buttongroup name="buttonGroup_use_rho_aR"/>
-  <buttongroup name="buttonGroup_use_ld_4"/>
-  <buttongroup name="buttonGroup_ewm_hkl"/>
-  <buttongroup name="buttonGroup_kep_or_dyn"/>
-  <buttongroup name="buttonGroup_use_tra_reg_16"/>
-  <buttongroup name="buttonGroup_use_ld_15"/>
-  <buttongroup name="buttonGroup_color_picker_ast"/>
-  <buttongroup name="buttonGroup_nest_stat_dyn"/>
-  <buttongroup name="buttonGroup_remove_transit_data"/>
-  <buttongroup name="buttonGroup_symbol_picker_tra"/>
-  <buttongroup name="buttonGroup_ei_eo_sincos"/>
-  <buttongroup name="buttonGroup_theta_fold"/>
-  <buttongroup name="buttonGroup_color_picker_tra"/>
-  <buttongroup name="buttonGroup_use_tra_reg_5"/>
-  <buttongroup name="buttonGroup_use_tra_reg_10"/>
-  <buttongroup name="buttonGroup_ast_data_3"/>
-  <buttongroup name="buttonGroup_color_picker_act"/>
-  <buttongroup name="buttonGroup_apply_tra_data_options"/>
-  <buttongroup name="buttonGroup_detrend_tra"/>
-  <buttongroup name="buttonGroup_astrometric_parametrisation"/>
-  <buttongroup name="buttonGroup_TTV_plot_Ntra_BJD"/>
-  <buttongroup name="buttonGroup_use_tra_reg_8"/>
-  <buttongroup name="buttonGroup_use_ast_data_to_planet">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_transit_data"/>
-  <buttongroup name="buttonGroup_use_ast_data_to_planet_3">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_Swift_integrators"/>
-  <buttongroup name="buttonGroup_use_tra_GP_kernel"/>
   <buttongroup name="buttonGroup_options_rvs"/>
-  <buttongroup name="buttonGroup_use_tra_reg_17"/>
-  <buttongroup name="buttonGroup_apply_rvs_data_options"/>
-  <buttongroup name="buttonGroup_use_ttv_data_to_planet">
-   <property name="exclusive">
-    <bool>false</bool>
-   </property>
-  </buttongroup>
-  <buttongroup name="buttonGroup_AMD_stab_opt"/>
-  <buttongroup name="buttonGroup_options_act"/>
-  <buttongroup name="buttonGroup_use_ld_9"/>
   <buttongroup name="buttonGroup_Rebound_integrators"/>
-  <buttongroup name="buttonGroup_remove_RV_data"/>
-  <buttongroup name="buttonGroup_ttv_data"/>
-  <buttongroup name="buttonGroup_apply_act_data_options"/>
+  <buttongroup name="buttonGroup_Swift_integrators"/>
   <buttongroup name="buttonGroup_link_tra_GP_to_RV_GP">
    <property name="exclusive">
     <bool>false</bool>
    </property>
   </buttongroup>
-  <buttongroup name="buttonGroup_use_ld_14"/>
-  <buttongroup name="buttonGroup_use_tra_reg_14"/>
+  <buttongroup name="buttonGroup_use_ld_12"/>
+  <buttongroup name="buttonGroup_kep_or_dyn"/>
+  <buttongroup name="buttonGroup_options_act"/>
+  <buttongroup name="buttonGroup_use_ld_8"/>
+  <buttongroup name="buttonGroup_test_arb_conf_kp_ma"/>
+  <buttongroup name="buttonGroup_type_fit"/>
+  <buttongroup name="buttonGroup_use_tra_reg_7"/>
+  <buttongroup name="buttonGroup_use_planets">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_AMD_stab_mcmc"/>
+  <buttongroup name="buttonGroup_use_tra_reg_13"/>
+  <buttongroup name="buttonGroup_standard_astrometry"/>
+  <buttongroup name="buttonGroup_use_tra_reg_16"/>
+  <buttongroup name="buttonGroup_ewm_hkl"/>
+  <buttongroup name="buttonGroup_ast_phase_space"/>
+  <buttongroup name="buttonGroup_transit_data"/>
+  <buttongroup name="buttonGroup_adopt_nest_as_err"/>
+  <buttongroup name="buttonGroup_use_tra_reg_3"/>
+  <buttongroup name="buttonGroup_ast_display_mission"/>
+  <buttongroup name="buttonGroup_f77_or_scipy"/>
+  <buttongroup name="buttonGroup_symbol_picker_ttv"/>
+  <buttongroup name="buttonGroup_use_tra_reg_8"/>
+  <buttongroup name="buttonGroup_symbol_picker_tra"/>
+  <buttongroup name="buttonGroup_use_ld_19"/>
+  <buttongroup name="buttonGroup_use_ld_10"/>
+  <buttongroup name="buttonGroup_use_ld_5"/>
+  <buttongroup name="buttonGroup_detrend_tra"/>
+  <buttongroup name="buttonGroup_use_ttv_data_to_planet">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_simplex_or_lm"/>
+  <buttongroup name="buttonGroup_use_ld_4"/>
+  <buttongroup name="buttonGroup_apply_rvs_data_options"/>
+  <buttongroup name="buttonGroup_remove_ttv_data"/>
+  <buttongroup name="buttonGroup_use_ld_7"/>
+  <buttongroup name="buttonGroup_use_tra_reg_17"/>
+  <buttongroup name="buttonGroup_color_picker_ttv"/>
+  <buttongroup name="buttonGroup_symbol_picker"/>
+  <buttongroup name="buttonGroup_adopt_mcmc_as_par"/>
+  <buttongroup name="buttonGroup_use_RV_GP_kernel">
+   <property name="exclusive">
+    <bool>true</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_use_ast_data_to_planet">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_activity_data"/>
+  <buttongroup name="buttonGroup_use_ld_15"/>
+  <buttongroup name="buttonGroup_mixed_fitting">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_color_picker_tra"/>
+  <buttongroup name="buttonGroup_use">
+   <property name="exclusive">
+    <bool>false</bool>
+   </property>
+  </buttongroup>
+  <buttongroup name="buttonGroup_nest_stat_dyn"/>
+  <buttongroup name="buttonGroup_dom_fold"/>
+  <buttongroup name="buttonGroup_remove_activity_data"/>
  </buttongroups>
 </ui>

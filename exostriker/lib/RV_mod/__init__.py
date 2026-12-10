@@ -5363,6 +5363,8 @@ class signal_fit(object):
         self.dyn_model_to_kill = 20.0
         self.kep_model_to_kill = 10.0
         self.master_timeout = 20.0 #86400.0
+        self.use_evolution_timeout = True
+        self.evolution_timeout = 1000.0
 
 
     def update_epoch(self,epoch):

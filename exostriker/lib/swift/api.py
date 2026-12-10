@@ -54,6 +54,7 @@ def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
     timemax/output_step are years; timestep is days. There is no file I/O or
     subprocess during integration. save_dir optionally exports completed arrays
     to a new directory. Timeout includes waiting for the native-session lock.
+    Set timeout_sec=None to integrate without a runtime limit.
 
     Energy columns: time (days), total energy, Lx, Ly, Lz. Orbit columns:
     time (days), id, a, e, i, node, omega, M, pericentre, apocentre, mass ratio.
@@ -71,6 +72,8 @@ def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
         raise ValueError("integrator must be symba, mvs or mvs_gr")
     values = dict(stellar_mass=stellar_mass, timemax=timemax, timestep=timestep,
                   timeout_sec=timeout_sec)
+    if timeout_sec is None:
+        del values["timeout_sec"]
     for name, value in values.items():
         if not math.isfinite(float(value)) or float(value) <= 0:
             raise ValueError(f"{name} must be finite and positive")
@@ -95,14 +98,22 @@ def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
         native = load_native()
     except (ImportError, OSError) as exc:
         raise SwiftError(f"Build the in-memory SWIFT library with: python {BUILD}") from exc
-    deadline = time.monotonic() + float(timeout_sec)
+    deadline = (time.monotonic() + float(timeout_sec)
+                if timeout_sec is not None else math.inf)
     # Copies prevent another Python thread from modifying caller-owned inputs
     # while the GIL is released in Fortran.
     parameters = np.array(planets, dtype=np.float64, order='F', copy=True)
-    if not _LOCK.acquire(timeout=min(float(timeout_sec), threading.TIMEOUT_MAX)):
+    if timeout_sec is None:
+        acquired = _LOCK.acquire()
+    else:
+        acquired = _LOCK.acquire(timeout=min(float(timeout_sec), threading.TIMEOUT_MAX))
+    if not acquired:
         raise TimeoutError('SWIFT timed out waiting for another integration')
     try:
-        remaining = deadline-time.monotonic()
+        # The native API requires a finite positive limit. Its largest double
+        # disables the deadline for any representable integration runtime.
+        remaining = (deadline - time.monotonic() if timeout_sec is not None
+                     else np.finfo(np.float64).max)
         if remaining <= 0:
             raise TimeoutError('SWIFT exceeded its time limit')
         mode = {'symba': 1, 'mvs': 2, 'mvs_gr': 3}[integrator]
