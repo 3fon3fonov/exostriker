@@ -159,6 +159,8 @@ def check_for_missing_instances(fit,fit_new):
     repair_autofit_gp_bounds(fit_new)
     from absolute_astrometry import ensure_orbit_convention
     ensure_orbit_convention(fit_new)
+    if not hasattr(fit_new, 'absolute_astrometry_planets'):
+        fit_new.absolute_astrometry_planets = None
 
     # Selector defaults belong to the loaded session, never the currently open one.
     if not hasattr(fit_new, 'ast_standard_solution'):

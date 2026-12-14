@@ -438,45 +438,41 @@ def propagate_lpc(sss,c_point,timestamps,v_rad=0,Sepoch=J2017()):
         return xi_mas, eta_mas , par, new_t
 
 
-def gaia_lpc_to_hip_lpc(xi_mas, eta_mas, c_point_gaia, c_point_hip):
-    """Transforms local plane coordinates of Gaia into local plane coordinates in HIP"""
-    mas_to_rad = np.pi / (180 * 3600 * 1000)
+def gaia_lpc_to_hip_lpc(xi_mas, eta_mas, t_jd, c_point_gaia, c_point_hip,
+                        t_frame=None):
+    if t_frame is None:
+        t_frame = J1991()
 
-    #cpos
+    mas_to_rad = np.pi / (180 * 3600 * 1000)
+    eps0_mas     = np.array([-0.401, -1.138, +0.335])   # mas,    +-0.004
+    omega_mas_yr = np.array([-0.072, +0.215, +0.077])   # mas/yr, +-0.004
+
+    # tangent points
     phi_g, theta_g = np.radians(c_point_gaia)
     phi_h, theta_h = np.radians(c_point_hip)
 
-    #gaia triad
+    # triads
     pG, qG, rG = normal_triad(phi_g, theta_g)
-    #hip triad
-    # put shift here !!!
+    pH, qH, rH = normal_triad(phi_h, theta_h)
 
-    e=np.array([-0.401,-1.138,+0.335]) #+-0.004
-    #e=np.array([0,0,0])
-    M = np.array([
-    [-np.sin(theta_h)*np.cos(phi_h), -np.sin(theta_h)*np.sin(phi_h), np.cos(theta_h)],
-    [ np.sin(phi_h),               np.cos(phi_h),                0           ]
-])
-
-    s_a,s_d = M @ e
-    phi_h_c=phi_h+ s_a*mas_to_rad
-    theta_h_c=theta_h+ s_d*mas_to_rad
-
-    pH, qH, rH = normal_triad(phi_h_c,theta_h_c)
-
-    #gaia lpc
+    # Gaia lpc -> direction vectors, shape (3, N)
     xi  = np.atleast_1d(xi_mas)  * mas_to_rad
     eta = np.atleast_1d(eta_mas) * mas_to_rad
-
-    #u of propagated position
     u = rG[:, None] + pG[:, None] * xi + qG[:, None] * eta
 
-    denom = np.sum(rH[:, None] * u, axis=0)
+    # time-dependent orientation eps(t) = eps0 + omega * dt, shape (3, N)
+    dt_yr = (np.atleast_1d(t_jd) - t_frame) / 365.25
+    eps = (eps0_mas[:, None] + omega_mas_yr[:, None] * dt_yr[None, :]) * mas_to_rad
 
-    xi_h = np.sum(pH[:, None] * u, axis=0) / denom /mas_to_rad
-    eta_h = np.sum(qH[:, None] * u, axis=0) / denom /mas_to_rad
+    # rotate u into the Hipparcos frame (small-angle rotation, per epoch)
+    u_h = u + np.cross(eps, u, axis=0)
 
-    return  xi_h,eta_h
+    # gnomonic projection onto the HIP tangent plane
+    denom = np.sum(rH[:, None] * u_h, axis=0)
+    xi_h  = np.sum(pH[:, None] * u_h, axis=0) / denom / mas_to_rad
+    eta_h = np.sum(qH[:, None] * u_h, axis=0) / denom / mas_to_rad
+
+    return xi_h, eta_h
 
 
 class EpochPropagation:

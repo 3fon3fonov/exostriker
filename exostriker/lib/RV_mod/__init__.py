@@ -112,6 +112,7 @@ from .rv_files import rvfile, rvfile_list
 from .astrometry_ES import *
 from relative_astrometry import ast_loglik
 from absolute_astrometry import imaging_parallax, ensure_orbit_convention, absolute_omega
+from absolute_astrometry import orbit_mask, select_orbital_signal
 from model_epoch import imaging_epoch
 
 TAU= 2.0*np.pi
@@ -535,7 +536,8 @@ def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=
 def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
                    stellar_mass, times, hkl, fit_results=False,
                    return_model=False, model_max=0, model_samp=1000, v_rad=0.,
-                   astrometric_cartesian=False, node_convention='legacy_stellar'):
+                   astrometric_cartesian=False, node_convention='legacy_stellar',
+                   astrometric_orbit_mask=None):
     """Use classical or perspective likelihoods according to the selected mode."""
     hip_result = ast_loglik_hipp(
         par, vel_files, ast_files_hipp, npl, stellar_mass, times, hkl,
@@ -544,6 +546,7 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
         ast_files_gaia=ast_files_gaia,
         astrometric_cartesian=astrometric_cartesian,
         node_convention=node_convention,
+        astrometric_orbit_mask=astrometric_orbit_mask,
     )
     gaia_result = ast_loglik_gaia(
         par, vel_files, ast_files_gaia, npl, stellar_mass, times, hkl,
@@ -552,6 +555,7 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
         ast_files_hipp=ast_files_hipp,
         astrometric_cartesian=astrometric_cartesian,
         node_convention=node_convention,
+        astrometric_orbit_mask=astrometric_orbit_mask,
     )
     
     
@@ -565,7 +569,8 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
                     hkl, fit_results=False, return_model=False, model_max=0,
                     model_samp=1000, use_with_gaia=False, v_rad=0.0,
                     ast_files_gaia=None, plot_planet=None,
-                    astrometric_cartesian=False, node_convention='legacy_stellar'):
+                    astrometric_cartesian=False, node_convention='legacy_stellar',
+                   astrometric_orbit_mask=None):
     """Use L_hip in Standard mode and perspective propagation in Cartesian mode.
 
     plot_planet isolates one orbit for display, preserving full-model residuals.
@@ -668,6 +673,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
                  T0,a])
 
     pl_params = np.asarray(pl_params, dtype=float).reshape(-1, 7)
+    pl_params = select_orbital_signal(pl_params, astrometric_orbit_mask)
     
     for slot in dataset_slots:
         header = ast_files_hipp[slot][3]
@@ -729,11 +735,11 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
             
             orbit_x, orbit_y = ex.orbit_total(pl_params, orbit_times)
             baseline_x, baseline_y = ex.gaia_lpc_to_hip_lpc(
-                xi, eta, cpo_reference, cpo_hip,
+                xi, eta,  timestamps, cpo_reference, cpo_hip,
             )
             
             total_x, total_y = ex.gaia_lpc_to_hip_lpc(
-                xi + orbit_x, eta + orbit_y, cpo_reference, cpo_hip,
+                xi + orbit_x, eta + orbit_y, timestamps, cpo_reference, cpo_hip,
             )
             
             ast_x_data = total_x - baseline_x
@@ -778,11 +784,11 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
             
             model_orbit_x, model_orbit_y = ex.orbit_total(pl_params, model_orbit_times)
             baseline_model_x, baseline_model_y = ex.gaia_lpc_to_hip_lpc(
-                model_xi, model_eta, cpo_reference, cpo_hip,
+                model_xi, model_eta, model_times, cpo_reference, cpo_hip,
             )
             
             total_model_x, total_model_y = ex.gaia_lpc_to_hip_lpc(
-                model_xi + model_orbit_x, model_eta + model_orbit_y,
+                model_xi + model_orbit_x, model_eta + model_orbit_y, model_times, 
                 cpo_reference, cpo_hip,
             )
             
@@ -808,9 +814,11 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
             if plot_planet is not None:
                 # Transform the selected displacement into the Hipparcos frame.
                 selected = pl_params[plot_planet:plot_planet + 1]
+                
                 selected_x, selected_y = ex.orbit_total(selected, orbit_times)
+                
                 selected_total_x, selected_total_y = ex.gaia_lpc_to_hip_lpc(
-                    xi + selected_x, eta + selected_y, cpo_reference, cpo_hip,
+                    xi + selected_x, eta + selected_y,timestamps, cpo_reference, cpo_hip,
                 )
                 selected_x = selected_total_x - baseline_x
                 selected_y = selected_total_y - baseline_y
@@ -826,7 +834,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
                     selected, model_orbit_times,
                 )
                 selected_total_x, selected_total_y = ex.gaia_lpc_to_hip_lpc(
-                    model_xi + selected_model_x, model_eta + selected_model_y,
+                    model_xi + selected_model_x, model_eta + selected_model_y,model_times,
                     cpo_reference, cpo_hip,
                 )
                 ast_x_model = selected_total_x - baseline_model_x
@@ -850,7 +858,7 @@ def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
                     hkl, fit_results=False, return_model=False, model_max=0,
                     model_samp=1000, v_rad=0., plot_planet=None,
                     astrometric_cartesian=False, ast_files_hipp=None,
-                    node_convention='legacy_stellar'):
+                    node_convention='legacy_stellar', astrometric_orbit_mask=None):
     """Use L_gaia in Standard mode and perspective propagation in Cartesian mode."""
  
     loglik_ast_gaia = 0
@@ -909,6 +917,7 @@ def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
                  T0,a])
 
     pl_params = np.asarray(pl_params, dtype=float).reshape(-1, 7)
+    pl_params = select_orbital_signal(pl_params, astrometric_orbit_mask)
     
     
     for slot in dataset_slots:
@@ -2012,6 +2021,7 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
                 v_rad=astrometric_velocity,
                 astrometric_cartesian=opt.get("astrometric_cartesian", False),
                 node_convention=opt.get("astrometric_node_convention", "legacy_stellar"),
+                astrometric_orbit_mask=opt.get("astrometric_orbit_mask"),
             )
 
     if opt.get('AST') and opt.get('use_ast_imaging'):
@@ -2400,6 +2410,7 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
            "relative_astrometry_dynamic":obj.mod_dynamical,
            "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
            "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometric_orbit_mask":orbit_mask(obj, obj.mcmc_planet_slots),
            "astrometric_node_convention":ensure_orbit_convention(obj),
            "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
            "astrometric_cartesian":getattr(obj, "astrometric_cartesian", False),
@@ -3017,6 +3028,7 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
                 v_rad=getattr(obj, "ast_radial_velocity", 0.0),
                 astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
                 node_convention=ensure_orbit_convention(obj),
+                astrometric_orbit_mask=orbit_mask(obj, obj.mcmc_planet_slots),
             )
 
         if getattr(obj, 'use_ast_imaging', False):
@@ -3056,6 +3068,7 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
                 v_rad=getattr(obj, "ast_radial_velocity", 0.0),
                 astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
                 node_convention=ensure_orbit_convention(obj),
+                astrometric_orbit_mask=orbit_mask(obj, obj.mcmc_planet_slots),
             )
 
         if getattr(obj, 'use_ast_imaging', False):
@@ -3445,6 +3458,7 @@ def run_nestsamp(obj, **kwargs):
            "relative_astrometry_dynamic":obj.mod_dynamical,
            "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
            "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometric_orbit_mask":orbit_mask(obj, obj.mcmc_planet_slots),
            "astrometric_node_convention":ensure_orbit_convention(obj),
            "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
            "astrometric_cartesian":getattr(obj, "astrometric_cartesian", False),
@@ -4038,6 +4052,7 @@ def run_mcmc(obj, **kwargs):
            "relative_astrometry_dynamic":obj.mod_dynamical,
            "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
            "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometric_orbit_mask":orbit_mask(obj, obj.mcmc_planet_slots),
            "astrometric_node_convention":ensure_orbit_convention(obj),
            "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
            "astrometric_cartesian":getattr(obj, "astrometric_cartesian", False),
@@ -4738,6 +4753,7 @@ class signal_fit(object):
         
         self._absolute_astrometry_selection_version = 1
         self.astrometric_node_convention = 'legacy_stellar'
+        self.absolute_astrometry_planets = None
         self.use_ast_hipp_gaia = False
         self.relative_astrometry_parallax = 0.
         self.use_ast_imaging   = False 
@@ -4774,15 +4790,15 @@ class signal_fit(object):
         self.ast_mu_delta_dot_err  = {k: np.array([0.0,0.0])  for k in range(1)}  
         self.ast_mu_delta_ddot_err  = {k: np.array([0.0,0.0])  for k in range(1)}  
                   
-        self.ast_alpha_bound      = {k: np.array([-360,360.0])  for k in range(1)}
-        self.ast_delta_bound       = {k: np.array([-180.0,180.0])  for k in range(1)}
-        self.ast_pi_bound         = {k: np.array([-1000.0,1000.0])  for k in range(1)}
-        self.ast_mu_alpha_bound   = {k: np.array([-1000.0,1000.0])  for k in range(1)}        
-        self.ast_mu_delta_bound   = {k: np.array([-1000.0,1000.0])  for k in range(1)}          
-        self.ast_mu_alpha_dot_bound   = {k: np.array([-1000.0,1000.0])  for k in range(1)}        
-        self.ast_mu_alpha_ddot_bound   = {k: np.array([-1000.0,1000.0])  for k in range(1)}        
-        self.ast_mu_delta_dot_bound   = {k: np.array([-1000.0,1000.0])  for k in range(1)}                                  
-        self.ast_mu_delta_ddot_bound   = {k: np.array([-1000.0,1000.0])  for k in range(1)}                                  
+        self.ast_alpha_bound      = {k: np.array([-50000.0,50000.0])  for k in range(1)}
+        self.ast_delta_bound       = {k: np.array([-50000.0,50000.0])  for k in range(1)}
+        self.ast_pi_bound         = {k: np.array([-50000.0,50000.0])  for k in range(1)}
+        self.ast_mu_alpha_bound   = {k: np.array([-50000.0,50000.0])  for k in range(1)}        
+        self.ast_mu_delta_bound   = {k: np.array([-50000.0,50000.0])  for k in range(1)}          
+        self.ast_mu_alpha_dot_bound   = {k: np.array([-50000.0,50000.0])  for k in range(1)}        
+        self.ast_mu_alpha_ddot_bound   = {k: np.array([-50000.0,50000.0])  for k in range(1)}        
+        self.ast_mu_delta_dot_bound   = {k: np.array([-50000.0,50000.0])  for k in range(1)}                                  
+        self.ast_mu_delta_ddot_bound   = {k: np.array([-50000.0,50000.0])  for k in range(1)}                                  
                              
         self.ast_alpha_norm_pr     = {k: np.array([0.0,10.0, False])  for k in range(1)}
         self.ast_delta_norm_pr      = {k: np.array([0.0,10.0, False])  for k in range(1)}
@@ -6569,6 +6585,17 @@ class signal_fit(object):
         return
  
  
+    def set_absolute_astrometry_planets(self, planets=None):
+        """Select Hipparcos/Gaia orbital signals by one-based planet number.
+
+        None includes all active companions; [] retains only the standard
+        astrometric solution. RV, imaging and shared orbital parameters are
+        unchanged. Set this before starting a new fit or sampling run.
+        """
+        from absolute_astrometry import normalize_planet_selection
+        self.absolute_astrometry_planets = normalize_planet_selection(planets)
+        return self.absolute_astrometry_planets
+
     def sort_planets_by_period(self):
         """Pack enabled planets by ascending period, carrying their full state.
 
@@ -6685,6 +6712,11 @@ class signal_fit(object):
                 if hasattr(result.stat, 'param_errors'):
                     result.stat.param_errors.planet_params_errors = result.planet_params_errors
             updates[name] = result
+
+        selection = getattr(self, 'absolute_astrometry_planets', None)
+        if selection is not None:
+            updates['absolute_astrometry_planets'] = tuple(
+                inverse[number - 1] + 1 for number in selection)
 
         # Commit only after constructing every reordered field successfully.
         self.__dict__.update(updates)

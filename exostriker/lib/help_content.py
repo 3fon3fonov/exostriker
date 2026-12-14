@@ -407,6 +407,14 @@ start with #. The imaging importer reads:</p>
 <p>Use full Julian dates, finite coordinates, and positive uncertainties.
 Default x/y are companion-minus-primary east (Delta RA cos Dec) and north,
 in mas. A sixth column optionally gives their correlation coefficient.</p>
+<p>For x/y positions and uncertainties in arcseconds, add this header before
+the numeric rows:</p>
+<pre># relative_astrometry format=xy units=arcsec
+# BJD east_arcsec sigma_east_arcsec north_arcsec sigma_north_arcsec
+2400476.50000 24.15848 0.10000 31.94324 0.10000</pre>
+<p>The importer converts both coordinates and their uncertainties to mas
+internally; plots therefore still show mas. Without a units header, the
+importer assumes mas. Reload the dataset after adding or changing its header.</p>
 <pre># relative_astrometry format=sep_pa units=arcsec
 # parallax_mas 51.94
 # BJD separation sigma_separation PA_deg sigma_PA_deg [correlation]</pre>

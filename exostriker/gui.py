@@ -6747,6 +6747,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
     def update_ast_plots_gaia(self, clear_plot=True):
         global fit, p_ast_hipp, p_ast_oc,p_ast_00,p_ast_01, colors,legend_ast_hipp
         
+        from absolute_astrometry import orbit_mask
         self.check_ast_symbol_sizes()
  
         
@@ -6803,6 +6804,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             v_rad=getattr(fit, "ast_radial_velocity", 0.0),
             astrometric_cartesian=getattr(fit, "astrometric_cartesian", False),
             node_convention=getattr(fit, 'astrometric_node_convention', 'legacy_stellar'),
+            astrometric_orbit_mask=orbit_mask(fit, fit.mcmc_planet_slots),
             ast_files_hipp=fit.ast_data_sets_hipp,
             plot_planet=plot_planet)
         if ast_loglik is None or np.isscalar(ast_loglik):
@@ -7058,6 +7060,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
     def update_ast_plots_hipp(self, clear_plot=True):
         global fit, p_ast_hipp, p_ast_oc,p_ast_00,p_ast_01, colors,legend_ast_hipp
         
+        from absolute_astrometry import orbit_mask
         self.check_ast_symbol_sizes()
  
         
@@ -7118,6 +7121,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             v_rad=getattr(fit, "ast_radial_velocity", 0.0),
             astrometric_cartesian=getattr(fit, "astrometric_cartesian", False),
             node_convention=getattr(fit, 'astrometric_node_convention', 'legacy_stellar'),
+            astrometric_orbit_mask=orbit_mask(fit, fit.mcmc_planet_slots),
             plot_planet=plot_planet)
         if ast_loglik is None or np.isscalar(ast_loglik):
             return
@@ -12204,6 +12208,17 @@ will be highly appreciated!
                     return 0
                     
                     
+            if self.use_imaging_ast.isChecked():
+                has_absolute_data = any(
+                    len(fit.ast_data_sets_hipp[i]) > 0
+                    or len(fit.ast_data_sets_gaia[i]) > 0
+                    for i in range(10)
+                )
+                if not has_absolute_data:
+                    # An empty catalogue selection must not block imaging-only fits.
+                    self.use_hipp_gaia_ast.setChecked(False)
+                    fit.use_ast_hipp_gaia = False
+
             if self.use_hipp_gaia_ast.isChecked():
                 from absolute_astrometry import ensure_dataset_selection
                 ensure_dataset_selection(fit)

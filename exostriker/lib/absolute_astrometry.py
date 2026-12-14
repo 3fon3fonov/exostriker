@@ -71,3 +71,51 @@ def ensure_dataset_selection(session):
             if len(dataset):
                 dataset[2] = True
     session._absolute_astrometry_selection_version = 1
+
+
+def normalize_planet_selection(planets):
+    """Use one-based GUI planet numbers; None includes every active orbit."""
+    import operator
+
+    if planets is None:
+        return None
+    selected = []
+    for planet in planets:
+        if isinstance(planet, bool):
+            raise ValueError('Use planet numbers 1 through 9, not booleans.')
+        try:
+            number = operator.index(planet)
+        except TypeError as error:
+            raise ValueError('Absolute astrometry needs integer planet numbers 1 through 9.') from error
+        if not 1 <= number <= 9:
+            raise ValueError('Absolute astrometry needs planet numbers 1 through 9.')
+        if number in selected:
+            raise ValueError('Absolute astrometry planet numbers must be unique.')
+        selected.append(number)
+    return tuple(selected)
+
+
+def orbit_mask(session, planet_slots=None):
+    """Map public planet numbers onto the likelihood's packed active slots."""
+    selected = normalize_planet_selection(getattr(session, 'absolute_astrometry_planets', None))
+    if selected is None:
+        return None
+    if planet_slots is None:
+        flags = session.use_planet
+        slots = sorted(flags) if isinstance(flags, dict) else range(len(flags))
+        planet_slots = [slot for slot in slots if flags[slot]]
+    return tuple(slot + 1 in selected for slot in planet_slots)
+
+
+def select_orbital_signal(planet_parameters, mask):
+    """Suppress only the astrometric reflex amplitude, retaining packed indices."""
+    import numpy as np
+
+    if mask is None:
+        return planet_parameters
+    mask = np.asarray(mask)
+    if mask.shape != (len(planet_parameters),) or (mask.size and mask.dtype.kind != 'b'):
+        raise ValueError('Absolute astrometry orbit mask must contain one boolean per active planet.')
+    parameters = np.array(planet_parameters, copy=True)
+    parameters[:, 6] *= mask
+    return parameters

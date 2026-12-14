@@ -20014,10 +20014,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>100000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20048,10 +20048,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>100000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20095,10 +20095,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>100000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20132,10 +20132,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-90.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>90.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20539,10 +20539,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>100000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20573,10 +20573,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>100000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20674,10 +20674,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>100000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20748,10 +20748,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-100000.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>1000000.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -20977,10 +20977,10 @@
                <number>8</number>
               </property>
               <property name="minimum">
-               <double>-360.000000000000000</double>
+               <double>-50000.000000000000000</double>
               </property>
               <property name="maximum">
-               <double>360.000000000000000</double>
+               <double>50000.000000000000000</double>
               </property>
               <property name="singleStep">
                <double>1.000000000000000</double>
@@ -53940,16 +53940,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-90.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>90.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>0.001000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -53984,16 +53984,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-360.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>360.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54018,16 +54018,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54052,16 +54052,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54124,16 +54124,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54158,16 +54158,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54199,16 +54199,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54233,16 +54233,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54270,16 +54270,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-90.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>90.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>0.001000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54304,16 +54304,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54354,16 +54354,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-360.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>360.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54388,16 +54388,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54422,16 +54422,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54475,16 +54475,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54509,16 +54509,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54571,16 +54571,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>-1.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54671,16 +54671,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>
@@ -54731,16 +54731,16 @@
                        <number>6</number>
                       </property>
                       <property name="minimum">
-                       <double>-10000.000000000000000</double>
+                       <double>-50000.000000000000000</double>
                       </property>
                       <property name="maximum">
-                       <double>10000.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                       <property name="singleStep">
                        <double>1.000000000000000</double>
                       </property>
                       <property name="value">
-                       <double>1.000000000000000</double>
+                       <double>50000.000000000000000</double>
                       </property>
                      </widget>
                     </item>

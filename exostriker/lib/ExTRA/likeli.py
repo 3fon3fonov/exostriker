@@ -550,7 +550,8 @@ def L_hip_rigorous(planet_mas,sss_corr,hip_iad,sss_hip,cpo_gaia,sss_gaia,Sepoch=
     x_sum,y_sum=orbit_total(planet_mas,t_ltd)
 
     cpo_hip=sss_hip[:2]
-    xi_h,eta_h=gaia_lpc_to_hip_lpc(xi_g+x_sum, eta_g+y_sum ,cpo_gaia, cpo_hip)
+    #input t_JD for frame rotation since the rotation has to be done in the measured frame of HIP so we dont touch the timestamps here.
+    xi_h,eta_h=gaia_lpc_to_hip_lpc(xi_g+x_sum, eta_g+y_sum,t_JD ,cpo_gaia, cpo_hip)
 
     #print(xi_h,eta_h)
     
