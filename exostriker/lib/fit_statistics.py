@@ -4,7 +4,8 @@ import html
 import math
 
 
-COMPONENTS = ('RV', 'Transit', 'TTV', 'Astrometry')
+ASTROMETRY_COMPONENTS = ('Relative astrometry', 'Gaia astrometry', 'Hipparcos astrometry')
+COMPONENTS = ('RV', 'Transit', 'TTV', *ASTROMETRY_COMPONENTS)
 
 
 def information_criteria(loglik, n, k):
@@ -40,7 +41,7 @@ def component_parameter_counts(prepared):
     These counts are diagnostics, not leverage-based effective degrees of freedom.
     """
     free = set(int(index) for index in prepared.f_for_mcmc)
-    roles = {name: set() for name in COMPONENTS}
+    roles = {name: set() for name in (*COMPONENTS, 'Astrometry')}
     cursor = 0
 
     def block(size, names=()):
@@ -61,7 +62,7 @@ def component_parameter_counts(prepared):
     block(2 * len(rv_slots), ('RV',))
     phases = []
     for _ in planet_slots:
-        orbit = block(7, ('TTV', 'Astrometry'))
+        orbit = block(7, ('TTV', 'Astrometry', 'Relative astrometry'))
         roles['RV'].update(orbit if dynamical else orbit[:5])
         if dynamical:
             roles['Transit'].update(orbit)
@@ -81,14 +82,16 @@ def component_parameter_counts(prepared):
             roles['Transit'].add(t0)
         if transits and not dynamical:
             # model_loglik replaces M0/lambda by the phase derived from t0.
-            for name in ('RV', 'TTV', 'Astrometry'):
+            for name in ('RV', 'TTV', 'Astrometry', 'Relative astrometry'):
                 roles[name].discard(phases[planet])
                 roles[name].add(t0)
     block(2 * len(transit_slots), ('Transit',))  # flux offsets and jitters
     transit_gp = block(gp_sizes[prepared.tra_gp_kernel] if prepared.rtg[3] else 0,
                        ('Transit',))
     for j, linked in enumerate(prepared.link_RV_GP):
-        if linked and prepared.rtg[1] and prepared.rtg[3] and j < len(rv_gp) and j < len(transit_gp):
+        if (linked and prepared.rtg[1] and prepared.rtg[3]
+                and prepared.gp_kernel == prepared.tra_gp_kernel
+                and j < len(rv_gp) and j < len(transit_gp)):
             roles['RV'].discard(rv_gp[j])
             roles['RV'].add(transit_gp[j])
     block(2 * len(transit_slots), ('Transit',))  # flux linear/quadratic trends
@@ -107,17 +110,20 @@ def component_parameter_counts(prepared):
         block(1, ('Transit', 'TTV'))  # physical stellar radius
     if getattr(prepared, 'ast_radial_velocity_index', None) is not None:
         block(1, ('Astrometry',))
-    block(5, ('Astrometry',))  # catalogue position, parallax and proper-motion corrections
+    catalogue = block(5, ('Astrometry',))  # position, parallax and proper motion
+    if prepared.use_ast_hipp_gaia:
+        roles['Relative astrometry'].add(catalogue[2])
     stellar = block(1)
     if dynamical or getattr(prepared, 'mass_parameterization', False):
         roles['RV'].update(stellar)
     if dynamical or getattr(prepared, 'stellar_mass_radius', False):
         roles['Transit'].update(stellar)
     roles['TTV'].update(stellar)
-    if not prepared.use_ast_hipp_gaia or getattr(prepared, 'use_ast_imaging', False):
-        roles['Astrometry'].update(stellar)
     if cursor != len(prepared.parameters):
         raise ValueError('Parameter layout does not match statistics accounting')
+    roles['Gaia astrometry'] = roles['Astrometry'].copy()
+    roles['Hipparcos astrometry'] = roles.pop('Astrometry')
+    roles['Relative astrometry'].update(stellar)
     return {name: len(indices & free) for name, indices in roles.items()}
 
 
@@ -204,8 +210,18 @@ def collect_fit_statistics(fit, backend):
     """
     rows = {name: {} for name in COMPONENTS}
     notes = []
-    active = [name for name in COMPONENTS
-              if fit.type_fit.get('AST' if name == 'Astrometry' else name, False)]
+    active = [name for name in ('RV', 'Transit', 'TTV')
+              if fit.type_fit.get(name, False)]
+    if fit.type_fit.get('AST', False):
+        if getattr(fit, 'use_ast_imaging', False):
+            active.append('Relative astrometry')
+        if getattr(fit, 'use_ast_hipp_gaia', True):
+            for name, attribute in (
+                    ('Gaia astrometry', 'ast_data_sets_gaia'),
+                    ('Hipparcos astrometry', 'ast_data_sets_hipp')):
+                datasets = getattr(fit, attribute, {})
+                if any(len(dataset) and dataset[2] for dataset in datasets_values(datasets)):
+                    active.append(name)
     prepared = None
     k = None
     try:
@@ -289,18 +305,20 @@ def collect_fit_statistics(fit, backend):
                 notes.append('TTV N includes enabled depth and duration measurements, if present.')
             except Exception as error:
                 notes.append(f'TTV statistics unavailable: {error}')
-        if 'Astrometry' in active:
+        for name in ASTROMETRY_COMPONENTS:
+            if name not in active:
+                continue
             try:
                 errors, loglik = [], 0.0
                 ast_times = list(prepared.ast_times)
-                if getattr(prepared, 'use_ast_imaging', False):
+                if name == 'Relative astrometry':
                     from model_epoch import imaging_epoch
                     ast_times[0] = imaging_epoch(prepared.epoch, prepared.ast_times)
                 # These are the along-scan components used by model_loglik.
-                for attribute, function in (
-                        ('ast_data_sets_hipp', backend.ast_loglik_hipp),
-                        ('ast_data_sets_gaia', backend.ast_loglik_gaia)):
-                    if not getattr(prepared, 'use_ast_hipp_gaia', True):
+                for component, attribute, function in (
+                        ('Hipparcos astrometry', 'ast_data_sets_hipp', backend.ast_loglik_hipp),
+                        ('Gaia astrometry', 'ast_data_sets_gaia', backend.ast_loglik_gaia)):
+                    if name != component:
                         continue
                     datasets = getattr(prepared, attribute)
                     if not any(len(dataset) and dataset[2] for dataset in datasets_values(datasets)):
@@ -320,7 +338,7 @@ def collect_fit_statistics(fit, backend):
                     loglik += function(*common, datasets, prepared.npl,
                         prepared.params.stellar_mass, ast_times, prepared.hkl,
                         fit_results=model_fit, return_model=False, **velocity_options)
-                if getattr(prepared, 'use_ast_imaging', False):
+                if name == 'Relative astrometry':
                     datasets = prepared.ast_data_sets
                     from absolute_astrometry import session_imaging_parallax, ensure_orbit_convention
                     loglik += backend.ast_loglik(*common, datasets, prepared.npl,
@@ -340,9 +358,9 @@ def collect_fit_statistics(fit, backend):
                             correlation = np.asarray(metadata(dataset).get('correlation', 0.))
                             errors.extend(dataset[2])
                             errors.extend(np.asarray(dataset[4]) * np.sqrt(1. - correlation ** 2))
-                rows['Astrometry'] = gaussian_statistics(loglik, errors)
+                rows[name] = gaussian_statistics(loglik, errors)
             except Exception as error:
-                notes.append(f'Astrometry statistics unavailable: {error}')
+                notes.append(f'{name} statistics unavailable: {error}')
 
     counts = {}
     if prepared is not None:

@@ -96,29 +96,25 @@ class double_SHOTerm(terms.TermSum):
 
 
 class SHOTerm2(terms.SHOTerm):
-
-    parameter_names = ("Ampl", "Plife", "Prot")
+    """Construct an SHO using the existing amplitude/lifetime/period convention."""
     
     def __init__(self, params):
         Ampl, Plife, Prot = params
         
         S0 = (Ampl*(Prot**2))/(2. * (np.pi**2) * Plife)
         w0 = (2.0*np.pi)/Prot
-        Q = Plife(np.pi)/Prot 
+        Q = Plife * np.pi / Prot
         
-        kernel = terms.SHOTerm(log_S0=np.log(S0), log_Q=np.log(Q), log_omega0=np.log(w0) )
-        return kernel   
+        super().__init__(log_S0=np.log(S0), log_Q=np.log(Q), log_omega0=np.log(w0))
 
 
 class Matern32(terms.Matern32Term):
-
-    parameter_names = ("sigma", "rho", "eps")
+    """Construct the celerite Matérn approximation from linear sigma and rho."""
     
     def __init__(self, params):
         sigma, rho, eps = params
   
-        kernel = terms.Matern32Term(log_sigma=np.log(sigma), log_rho=np.log(rho), eps=eps)     
-        return kernel    
+        super().__init__(log_sigma=np.log(sigma), log_rho=np.log(rho), eps=eps)
  
         
         

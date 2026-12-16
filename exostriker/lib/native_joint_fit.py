@@ -55,6 +55,8 @@ class JointFitProblem:
     priors: np.ndarray = None
     parameter_labels: dict = None
     has_mix_prior: bool = False
+    unconstrained: tuple = ()
+    angles: np.ndarray = None
 
     def loglik(self, parameters):
         """Sampler evaluation: only a scalar crosses the Fortran boundary."""
@@ -129,6 +131,8 @@ class JointFitProblem:
             call_options = {'optimizer_options': optimizer_options} if optimizer_options is not None else {}
             if self.priors is not None and np.any(self.priors[:, [2, 5]]):
                 call_options['prior_options'] = self.priors
+            if self.angles is not None and np.any(self.angles[:, 0]):
+                call_options['angle_options'] = self.angles
             out = _native().native_joint_fit(
                 self.initial,
                 free + 1,
@@ -157,6 +161,21 @@ class JointFitProblem:
             cov = cov[:0, :0]
             err = err[:0]
         if diag[0] in (2, 3):
+            if diag[0] == 2:
+                outside = ((self.initial[free] < bounds[:, 0])
+                           | (self.initial[free] > bounds[:, 1]))
+                details = []
+                for position in np.flatnonzero(outside):
+                    index = int(free[position])
+                    label = (self.parameter_labels or {}).get(index, f'parameter[{index}]')
+                    details.append(
+                        f'{label} = {self.initial[index]:.17g}, limits '
+                        f'[{bounds[position, 0]:.17g}, {bounds[position, 1]:.17g}]'
+                    )
+                reason = '; '.join(details) if details else (
+                    'Check the packed bounds, prior settings, data, and integration settings.'
+                )
+                raise ValueError('Native fitter rejected its input before model evaluation. ' + reason)
             if diag[0] == 3 and diag[4] == 4:
                 observed = self.data[self.meta[:, 0] <= 2, 0] + self.settings[0]
                 span = f'observation times {observed.min():.12g} to {observed.max():.12g}; ' if len(observed) else ''
@@ -181,6 +200,7 @@ class JointFitProblem:
             covariance_method='observed Hessian' if methods[method] == 2 and (not self.config[0]) else 'Gaussian Fisher',
             covariance_reason='optimizer has not converged' if diag[0] != 0 else 'active bounds, singular/invalid curvature, or no error calculation' if diag[3] != 0 or method == 'evaluate' else '',
             ignored_parameters=self.ignored,
+            unconstrained_parameters=self.unconstrained,
             objective='log posterior' if 'prior_options' in call_options else 'normalized Gaussian lnL; no priors',
         )
         diagnostics['covariance_code'] = int(diag[3])
@@ -231,7 +251,10 @@ class JointFitProblem:
         if 'prior_options' in call_options:
             import RV_mod as rv
             indices = np.flatnonzero(np.any(self.priors[:, [2, 5]], axis=1))
-            logprior = float(rv.lnprior(par[indices], np.tile([-np.inf, np.inf], (len(indices), 1)), [self.priors[indices, :3], self.priors[indices, 3:]]))
+            prior_bounds = np.tile([-np.inf, np.inf], (len(par), 1))
+            prior_bounds[self.free_indices] = self.bounds
+            logprior = float(rv.lnprior(par[indices], prior_bounds[indices],
+                [self.priors[indices, :3], self.priors[indices, 3:]]))
         diagnostics.update(loglik=float(ll), logprior=logprior, logposterior=float(ll) + logprior)
         if 'prior_options' in call_options:
             diagnostics['covariance_method'] += ' + prior Hessian'
@@ -536,6 +559,28 @@ def prepare(
     if any((i < 0 or i >= nf for i in selected)) or len(set(selected)) != len(selected):
         raise ValueError('Invalid free parameter indices.')
     inactive = set()
+    unconstrained = set()
+    if not dyn and hasrv and not haslc and not hasast and not types.get('TTV'):
+        # Keplerian RVs constrain K, not inclination or the sky-plane node.
+        # Retain prior-constrained coordinates: their posterior is meaningful
+        # even when this particular likelihood has no sensitivity to them.
+        prior_indices = set()
+        if use_priors:
+            prior_indices = {
+                int(index) for index, normal, jeff in zip(
+                    s.f_for_mcmc, s.nr_pr_for_mcmc, s.jeff_pr_for_mcmc
+                ) if normal[2] or jeff[2]
+            }
+            prior_indices.update(
+                int(index) for index, row in zip(s.f_for_mcmc, s.mix_pr_for_mcmc)
+                if row[0]
+            )
+        for j in range(n):
+            for coordinate in (5, 6):
+                index = 2 * nd + 7 * j + coordinate
+                if index in selected and index not in prior_indices:
+                    unconstrained.add(index)
+        inactive.update(unconstrained)
     for j in range(n):
         if phase:
             inactive.add(2 * nd + 7 * j + 4)
@@ -624,6 +669,12 @@ def prepare(
                 raise ValueError('Enabled Jeffreys priors require positive parameter values and 0 < lower < upper.')
             priors[index] = row
     labels = dict(zip(map(int, s.f_for_mcmc), map(str, s.e_for_mcmc)))
+    from angular_priors import angular_indices
+    angular = angular_indices(s)
+    angles = np.zeros((nf, 3))
+    for index, limits in zip(selected, full_bounds):
+        if int(index) in angular:
+            angles[index] = [1., *limits]
     return JointFitProblem(
         initial,
         selected,
@@ -646,6 +697,8 @@ def prepare(
             row[0] and int(index) in selected
             for index, row in zip(s.f_for_mcmc, s.mix_pr_for_mcmc)
         )),
+        tuple(sorted(unconstrained)),
+        angles,
     )
 
 
@@ -829,6 +882,10 @@ def publish_results(s, par, opt, tr_model, errors, flags):
     from native_inference import publish_results as publish_photometry
     result = opt['native_joint_result']
     problem = opt['native_joint_problem']
+    # return_results publishes these full-vector errors after the model too.
+    for index in problem.unconstrained:
+        errors[index] = [np.nan, np.nan]
+    errors = np.asarray(errors)
     # Resolve the epoch before constructing dense plotting grids as well.
     if not s.type_fit.get('RV') and s.type_fit.get('Transit') and (
             s.epoch==0. or s.epoch==getattr(s,'_transit_default_epoch',None)):
@@ -1024,6 +1081,11 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
                 name,
             )[slot]
     labels = np.array([label_map.get(int(i), f'parameter[{i}]') for i in flags])
+    if problem.unconstrained:
+        names = [str(label_map.get(index, f'parameter[{index}]'))
+                 for index in problem.unconstrained]
+        print('Keplerian RVs do not constrain these parameters; retaining their '
+              'starting values with unavailable errors: ' + '; '.join(names), flush=True)
     err = np.column_stack((result.errors, result.errors))
     rv.return_results(s,result.parameters[flags],labels,result.parameters.copy(),flags,problem.npl,
         [0]*len(s.mcmc_dataset_slots),s.tra_data_sets,tr_model,s.tr_params,s.epoch,s.params.stellar_mass,

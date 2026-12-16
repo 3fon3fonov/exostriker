@@ -15,7 +15,8 @@ def optimize(fit, *, ff=20, m_ln=True, doGP=False, gp_kernel_id=-1,
         types.get(name, False) for name in ('Transit', 'TTV', 'AST')
     )
     from stellar_parameters import fitted_stellar
-    if rv_only and (getattr(fit, 'mass_parameterization', False) or fitted_stellar(fit)):
+    if (rv_only and getattr(fit, 'mass_parameterization', False)
+            and not fitted_stellar(fit)):
         minimize_fortran = False
     if cycle_active(fit):
         minimize_fortran = False
@@ -25,18 +26,11 @@ def optimize(fit, *, ff=20, m_ln=True, doGP=False, gp_kernel_id=-1,
         minimize_fortran = False
         doGP = bool(doGP or fit.rtg[1])
     old_errors = dill.copy(fit.param_errors.GP_params_errors)
-    if minimize_fortran and (not doGP) and (not discovery):
+    if minimize_fortran and (not doGP) and (not discovery) and not rv_only:
         from native_joint_fit import has_enabled_priors
         if has_enabled_priors(fit):
-            if rv_only:
-                # Preserve priors through the established RV likelihood, without
-                # entering the joint RV/transit solver for an RV-only fit.
-                minimize_fortran = False
-                if initialize is None:
-                    fit.init_fit = ff == 0
-            else:
-                fit.init_fit = ff == 0
-                return fit.fit_native()
+            fit.init_fit = ff == 0
+            return fit.fit_native()
     options.update(doGP=doGP, kernel_id=gp_kernel_id, minimize_fortran=minimize_fortran)
     if discovery:
         fit.fitting(minimize_loglik=False, amoeba_starts=ff, **options)
@@ -47,8 +41,8 @@ def optimize(fit, *, ff=20, m_ln=True, doGP=False, gp_kernel_id=-1,
                     amoeba_starts=0 if fit.init_fit else ff, **options)
     if getattr(fit, 'bound_error', False):
         return fit
-    if fit.doGP and (not cycle_active(fit)):
-        rv.get_RV_gps_model(fit, get_lnl=fit.get_GP_lnl)
+    # GP fits already publish their predictions and combined likelihood in
+    # return_results. A second RV-only refresh would discard other components.
     for index in range(9):
         if fit.type_fit.get('RV', False) and fit.use_planet[index]:
             try:

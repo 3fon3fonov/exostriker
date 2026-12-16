@@ -4,6 +4,15 @@ module rv_optimizer_state
     real(8) :: rvopt(9)
     integer :: opt_evals=0
     logical :: opt_active=.false.
+    logical :: rv_gr_dynamics=.false.
+    logical :: opt_covariance_active=.false.
+    real(8) :: rv_stellar_mass=1.d0, opt_deadline=0.d0
+    logical :: rv_constraints_active=.false.
+    real(8) :: rv_units(200), rv_lower(200), rv_upper(200), rv_priors(200,6)
+    real(8) :: rv_physical_lower(200), rv_physical_upper(200)
+    real(8) :: rv_angular_priors(200,3), rv_log_prior=0.d0, rv_log_posterior=0.d0
+    logical :: rv_angles(200)=.false., rv_periodic(200)=.false.
+    integer :: rv_prior_flags(200)=0, rv_orbit_stride=6, rv_orbit_count=0, rv_orbit_hkl=0
 contains
     subroutine configure_optimizer(options)
         real(8),optional,intent(in) :: options(9)
@@ -11,11 +20,623 @@ contains
         if(present(options)) then
             where(options>0.d0) rvopt=options
         endif
-        opt_evals=0;opt_active=.true.
+        opt_evals = 0
+        opt_active = .true.
+        opt_deadline = 0.d0
+        rv_gr_dynamics = .false.
+        opt_covariance_active = .false.
+        rv_constraints_active = .false.
     end subroutine
+    subroutine set_optimizer_deadline(seconds)
+        real(4), intent(in) :: seconds
+        real(8) :: now
+        if (seconds<=0.0) return
+        call cpu_time(now)
+        opt_deadline = now + dble(seconds)
+    end subroutine set_optimizer_deadline
+
+    logical function deadline_reached()
+        real(8) :: now
+        deadline_reached = .false.
+        if (opt_deadline<=0.d0) return
+        call cpu_time(now)
+        deadline_reached = now>=opt_deadline
+    end function deadline_reached
+
     logical function budget_reached()
-        budget_reached=opt_active .and. rvopt(2)>0.d0 .and. opt_evals>=int(rvopt(2))
+        budget_reached = .false.
+        if (.not.opt_active .and. .not.opt_covariance_active) return
+        budget_reached = deadline_reached()
+        if (rvopt(2)>0.d0) budget_reached = budget_reached .or. opt_evals>=int(rvopt(2))
+    end function budget_reached
+
+    subroutine unavailable_covariance(covar, ia, ma)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        integer, intent(in) :: ia(200), ma
+        real(8), intent(out) :: covar(200,200)
+        integer :: i
+        covar = 0.d0
+        do i = 1, ma
+            if (ia(i).ne.0) covar(i,i) = ieee_value(0.d0, ieee_quiet_nan)
+        enddo
+    end subroutine unavailable_covariance
+
+    subroutine invert_lm_information(matrix, n, leading, valid)
+        ! A finite fitted curve remains usable when its covariance is undefined.
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        integer, intent(in) :: n, leading
+        real(8), intent(inout) :: matrix(leading,leading)
+        logical, intent(out) :: valid
+        real(8) :: scales(n), factor(n,n), rhs(n,1), pivot, tolerance
+        integer :: i, j, rv_status
+        common /RVERROR/ rv_status
+
+        valid = .false.
+        if (n.eq.0) then
+            valid = .true.
+            return
+        endif
+        if (.not.all(ieee_is_finite(matrix(1:n,1:n)))) return
+        do i = 1, n
+            if (matrix(i,i)<=0.d0) return
+            scales(i) = sqrt(matrix(i,i))
+        enddo
+        do j = 1, n
+            do i = 1, n
+                matrix(i,j) = matrix(i,j)/scales(i)/scales(j)
+            enddo
+        enddo
+
+        ! Check rank in dimensionless coordinates: orbital units span many
+        ! orders of magnitude. Damping can solve a step even when the final
+        ! undamped information has an unconstrained phase combination.
+        factor = 0.d0
+        tolerance = 128.d0*epsilon(1.d0)*dble(n)
+        do i = 1, n
+            pivot = matrix(i,i)-sum(factor(i,1:i-1)**2)
+            if (pivot<=tolerance) return
+            factor(i,i) = sqrt(pivot)
+            do j = i+1, n
+                factor(j,i) = (matrix(j,i)- &
+                    sum(factor(j,1:i-1)*factor(i,1:i-1)))/factor(i,i)
+            enddo
+        enddo
+
+        rhs = 0.d0
+        call rv_gaussj(matrix, n, leading, rhs, 1, n)
+        if (rv_status.ne.0) then
+            rv_status = 0
+            return
+        endif
+        do j = 1, n
+            do i = 1, n
+                matrix(i,j) = matrix(i,j)/scales(i)/scales(j)
+            enddo
+        enddo
+        valid = all(ieee_is_finite(matrix(1:n,1:n)))
+    end subroutine invert_lm_information
+
+    real(8) function normal_logcdf(x) result(value)
+        real(8), intent(in) :: x
+        real(8) :: term, series, previous
+        integer :: k
+        if (x>=-10.d0) then
+            value = log(0.5d0*erfc(-x/sqrt(2.d0)))
+        else
+            series = 1.d0
+            term = 1.d0
+            do k = 1, 100
+                previous = term
+                term = -term*dble(2*k-1)/(x*x)
+                if (abs(term)>=abs(previous)) exit
+                series = series+term
+                if (abs(term)<epsilon(1.d0)*abs(series)) exit
+            enddo
+            value = -0.5d0*x*x-log(-x)-0.91893853320467274178d0+log(series)
+        endif
     end function
+
+    recursive real(8) function normal_loginterval(a,b) result(value)
+        real(8), intent(in) :: a,b
+        real(8) :: high, difference
+        if (a>=0.d0) then
+            value = normal_loginterval(-b,-a)
+        elseif (b<=0.d0) then
+            high = normal_logcdf(b)
+            difference = normal_logcdf(a)-high
+            if (difference < -0.6931471805599453d0) then
+                value = high+log(1.d0-exp(difference))
+            else
+                value = high+log(2.d0*sinh(-difference/2.d0))+difference/2.d0
+            endif
+        else
+            value = log(0.5d0*(erf(b/sqrt(2.d0))-erf(a/sqrt(2.d0))))
+        endif
+    end function
+
+    subroutine wrapped_normal_terms(value,mean,sigma,lower,upper,penalty,gradient,curvature,valid)
+        ! Density with respect to degrees, normalized over the hard interval.
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        real(8), intent(in) :: value,mean,sigma,lower,upper
+        real(8), intent(out) :: penalty,gradient,curvature
+        logical, intent(out) :: valid
+        real(8) :: low,high,center,position,frequency,coefficient,phase,density,first,second,norm
+        real(8) :: distance,exponent,maximum,total,moment,variance,lognorm,weight
+        integer :: k,count
+        valid = .false.
+        penalty = 0.d0
+        gradient = 0.d0
+        curvature = 0.d0
+        if (.not.all(ieee_is_finite([value,mean,sigma]))) return
+        low = lower
+        high = upper
+        ! Direct legacy callers can omit limits; normalize on one revolution.
+        if (.not.ieee_is_finite(low) .and. .not.ieee_is_finite(high)) then
+            low = 0.d0
+            high = 360.d0
+        endif
+        if (.not.all(ieee_is_finite([low,high]))) return
+        if (sigma<=0.d0 .or. low>=high) return
+        center = low+modulo(mean-low,360.d0)
+        position = low+modulo(value-low,360.d0)
+        if (sigma>=60.d0) then
+            density = 1.d0
+            first = 0.d0
+            second = 0.d0
+            norm = high-low
+            do k = 1, 16
+                frequency = dble(k)*2.d0*acos(-1.d0)/360.d0
+                coefficient = exp(-0.5d0*(sigma*frequency)**2)
+                phase = frequency*(position-center)
+                density = density+2.d0*coefficient*cos(phase)
+                first = first-2.d0*coefficient*frequency*sin(phase)
+                second = second-2.d0*coefficient*frequency**2*cos(phase)
+                norm = norm+2.d0*coefficient*(sin(frequency*(high-center))- &
+                    sin(frequency*(low-center)))/frequency
+            enddo
+            if (density<=0.d0 .or. norm<=0.d0) return
+            penalty = -log(density)+log(norm)
+            gradient = -first/density
+            curvature = (first/density)**2-second/density
+        else
+            count = ceiling((high-low)/360.d0)+2
+            maximum = -huge(1.d0)
+            lognorm = -huge(1.d0)
+            do k = -count, count
+                distance = position-center-360.d0*dble(k)
+                maximum = max(maximum,-0.5d0*(distance/sigma)**2)
+                exponent = normal_loginterval((low-center-360.d0*k)/sigma, &
+                    (high-center-360.d0*k)/sigma)
+                lognorm = max(lognorm,exponent)
+            enddo
+            total = 0.d0
+            moment = 0.d0
+            variance = 0.d0
+            norm = 0.d0
+            do k = -count, count
+                distance = position-center-360.d0*dble(k)
+                weight = exp(-0.5d0*(distance/sigma)**2-maximum)
+                total = total+weight
+                moment = moment+weight*distance
+                variance = variance+weight*distance**2
+                exponent = normal_loginterval((low-center-360.d0*k)/sigma, &
+                    (high-center-360.d0*k)/sigma)
+                norm = norm+exp(exponent-lognorm)
+            enddo
+            penalty = -maximum-log(total)+log(sigma)+0.91893853320467274178d0+lognorm+log(norm)
+            gradient = moment/total/sigma**2
+            curvature = 1.d0/sigma**2-(variance/total-(moment/total)**2)/sigma**4
+        endif
+        valid = all(ieee_is_finite([penalty,gradient,curvature]))
+    end subroutine wrapped_normal_terms
+
+    real(8) function rv_reduced_chi2(chisq, ndata, mfit)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        real(8), intent(in) :: chisq
+        integer, intent(in) :: ndata, mfit
+        rv_reduced_chi2 = ieee_value(0.d0, ieee_quiet_nan)
+        if (ndata>mfit) rv_reduced_chi2 = chisq/dble(ndata-mfit)
+    end function rv_reduced_chi2
+    subroutine configure_rv_priors(bounds, priors, angular, a, ia, ma, npl, ndset, hkl, mode)
+        use, intrinsic :: ieee_arithmetic
+        real(8), optional, intent(in) :: bounds(200,2), priors(200,6), angular(200,3)
+        real(8), intent(inout) :: a(200)
+        integer, intent(in) :: ia(200), ma, npl, ndset, hkl
+        character(*), intent(in) :: mode
+        integer :: i, j, stride, rv_status
+        real(8) :: pi, tolerance, penalty, gradient(200), curvature(200)
+        logical :: valid
+        common /RVERROR/ rv_status
+
+        ! f2py supplies zero-filled optional arrays when Python omits them.
+        rv_constraints_active = .false.
+        if (present(bounds)) rv_constraints_active = any(bounds.ne.0.d0)
+        if (present(priors)) then
+            rv_constraints_active = rv_constraints_active .or. any(priors(:,3).ne.0.d0) &
+                .or. any(priors(:,6).ne.0.d0)
+        endif
+        if (present(angular)) rv_constraints_active = rv_constraints_active .or. any(angular(:,1).ne.0.d0)
+        rv_angles = .false.
+        rv_periodic = .false.
+        rv_units = 1.d0
+        rv_lower = ieee_value(0.d0, ieee_negative_inf)
+        rv_upper = ieee_value(0.d0, ieee_positive_inf)
+        rv_physical_lower = rv_lower
+        rv_physical_upper = rv_upper
+        rv_priors = 0.d0
+        rv_angular_priors = 0.d0
+        rv_prior_flags = 0
+        rv_prior_flags(1:ma) = ia(1:ma)
+        rv_log_prior = 0.d0
+        rv_log_posterior = 0.d0
+        if (.not.rv_constraints_active) return
+
+        ! Match the element reader/writers' degree/radian convention.
+        pi = 3.14159265358979d0
+        rv_orbit_count = npl
+        rv_orbit_hkl = hkl
+        stride = 6
+        if (mode.eq.'amoeba_dyn' .or. mode.eq.'lm_dyn') stride = 7
+        rv_orbit_stride = stride
+        do i = 1, npl
+            j = stride*(i-1)
+            if (stride.eq.7) rv_units(j+2) = 1.d0/86400.d0
+            if (hkl.eq.0) rv_angles(j+4) = .true.
+            rv_angles(j+5) = .true.
+            if (stride.eq.7) rv_angles(j+7) = .true.
+            if (hkl.eq.0) rv_units(j+4) = 180.d0/pi
+            rv_units(j+5:j+stride) = 180.d0/pi
+        enddo
+        if (present(priors)) rv_priors = priors
+        if (present(angular)) rv_angular_priors = angular
+        if (present(bounds)) then
+            if (any(bounds.ne.0.d0)) then
+                rv_physical_lower = bounds(:,1)
+                rv_physical_upper = bounds(:,2)
+                rv_lower = rv_physical_lower/rv_units
+                rv_upper = rv_physical_upper/rv_units
+            endif
+        endif
+
+        do i = 1, ma
+            if (rv_angles(i) .and. ieee_is_finite(rv_physical_lower(i)) &
+                    .and. ieee_is_finite(rv_physical_upper(i))) then
+                rv_periodic(i) = abs(rv_physical_upper(i)-rv_physical_lower(i)-360.d0)<1.d-10 &
+                    .and. rv_priors(i,6)==0.d0
+            endif
+            if (ia(i).eq.0) cycle
+            if (ieee_is_nan(rv_lower(i)) .or. ieee_is_nan(rv_upper(i))) goto 900
+            if (rv_lower(i)>=rv_upper(i)) goto 900
+            if (.not.all(ieee_is_finite(rv_priors(i,:)))) goto 900
+            if (.not.all(ieee_is_finite(rv_angular_priors(i,:)))) goto 900
+            if (rv_priors(i,3).ne.0.d0 .and. rv_priors(i,2)<=0.d0) goto 900
+            if (rv_priors(i,6).ne.0.d0) then
+                if (rv_priors(i,4)<=0.d0 .or. rv_priors(i,5)<=rv_priors(i,4)) goto 900
+            endif
+            if (rv_angular_priors(i,1).ne.0.d0) then
+                if (rv_angular_priors(i,1)/=1.d0 .and. rv_angular_priors(i,1)/=2.d0) goto 900
+                if (rv_priors(i,3).ne.0.d0 .or. rv_priors(i,6).ne.0.d0) goto 900
+                if (rv_angular_priors(i,2)<0.d0 .or. rv_angular_priors(i,3)>180.d0) goto 900
+                rv_lower(i) = max(rv_lower(i),rv_angular_priors(i,2)/rv_units(i))
+                rv_upper(i) = min(rv_upper(i),rv_angular_priors(i,3)/rv_units(i))
+                if (rv_lower(i)>=rv_upper(i)) goto 900
+                rv_physical_lower(i) = max(rv_physical_lower(i),rv_angular_priors(i,2))
+                rv_physical_upper(i) = min(rv_physical_upper(i),rv_angular_priors(i,3))
+                rv_angular_priors(i,2:3) = [rv_physical_lower(i),rv_physical_upper(i)]
+            endif
+            ! Snap only conversion-sized roundoff, never an inadmissible start.
+            tolerance = 16.d0*epsilon(1.d0)*max(1.d0,abs(a(i)))
+            if (a(i)<rv_lower(i) .and. rv_lower(i)-a(i)<=tolerance) a(i) = rv_lower(i)
+            if (a(i)>rv_upper(i) .and. a(i)-rv_upper(i)<=tolerance) a(i) = rv_upper(i)
+            if (a(i)<rv_lower(i) .or. a(i)>rv_upper(i)) goto 900
+        enddo
+        call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
+        if (.not.valid) goto 900
+        where(rv_periodic)
+            rv_lower = ieee_value(0.d0,ieee_negative_inf)
+            rv_upper = ieee_value(0.d0,ieee_positive_inf)
+        endwhere
+        return
+900 continue
+        rv_status = 8
+    end subroutine configure_rv_priors
+
+    subroutine rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        integer, intent(in) :: ma
+        real(8), intent(in) :: a(ma)
+        real(8), intent(out) :: penalty, gradient(200), curvature(200)
+        logical, intent(out) :: valid
+        real(8) :: value, deviation, radians, sine, norm, angle_scale, low, high
+        real(8) :: angular_penalty, angular_gradient, angular_curvature
+        logical :: angular_valid
+        integer :: i
+
+        penalty = 0.d0
+        gradient = 0.d0
+        curvature = 0.d0
+        valid = .true.
+        if (.not.rv_constraints_active) return
+        valid = .false.
+        if (.not.rv_valid_orbits(a, ma)) return
+        angle_scale = acos(-1.d0)/180.d0
+        do i = 1, ma
+            if (rv_prior_flags(i).eq.0) cycle
+            if (.not.ieee_is_finite(a(i))) return
+            if (.not.rv_periodic(i)) then
+                if (a(i)<rv_lower(i) .or. a(i)>rv_upper(i)) return
+            endif
+            value = a(i)*rv_units(i)
+            if (rv_periodic(i)) value = rv_physical_lower(i)+modulo(value-rv_physical_lower(i),360.d0)
+            if (rv_priors(i,3).ne.0.d0) then
+                if (rv_angles(i)) then
+                    call wrapped_normal_terms(value,rv_priors(i,1),rv_priors(i,2), &
+                        rv_physical_lower(i),rv_physical_upper(i),angular_penalty, &
+                        angular_gradient,angular_curvature,angular_valid)
+                    if (.not.angular_valid) return
+                    penalty = penalty+angular_penalty
+                    gradient(i) = gradient(i)+angular_gradient*rv_units(i)
+                    curvature(i) = curvature(i)+angular_curvature*rv_units(i)**2
+                else
+                    deviation = (value-rv_priors(i,1))/rv_priors(i,2)
+                    penalty = penalty+0.5d0*deviation**2+log(rv_priors(i,2))+0.91893853320467274178d0
+                    gradient(i) = gradient(i)+deviation*rv_units(i)/rv_priors(i,2)
+                    curvature(i) = curvature(i)+(rv_units(i)/rv_priors(i,2))**2
+                endif
+            endif
+            if (rv_priors(i,6).ne.0.d0) then
+                if (value<=0.d0) return
+                penalty = penalty+log(value)+log(log(rv_priors(i,5))-log(rv_priors(i,4)))
+                gradient(i) = gradient(i)+rv_units(i)/value
+                curvature(i) = curvature(i)-(rv_units(i)/value)**2
+            endif
+            if (rv_angular_priors(i,1).ne.0.d0) then
+                if (value<=0.d0 .or. value>=180.d0) return
+                radians = value*angle_scale
+                sine = sin(radians)
+                low = rv_angular_priors(i,2)*angle_scale
+                high = rv_angular_priors(i,3)*angle_scale
+                norm = 2.d0*sin((low+high)/2.d0)*sin((high-low)/2.d0)
+                penalty = penalty-log(sine)-log(angle_scale)+log(norm)
+                gradient(i) = gradient(i)-rv_units(i)*angle_scale*cos(radians)/sine
+                curvature(i) = curvature(i)+(rv_units(i)*angle_scale/sine)**2
+            endif
+        enddo
+        valid = ieee_is_finite(penalty) .and. all(ieee_is_finite(gradient)) &
+            .and. all(ieee_is_finite(curvature))
+    end subroutine rv_prior_terms
+
+    logical function rv_valid_orbits(a, ma) result(valid)
+        use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+        integer, intent(in) :: ma
+        real(8), intent(in) :: a(ma)
+        integer :: i, j
+        real(8) :: eccentricity
+        valid = .true.
+        if (.not.rv_constraints_active) return
+        do i = 1, rv_orbit_count
+            j = rv_orbit_stride*(i-1)
+            if (.not.all(ieee_is_finite(a(j+1:j+rv_orbit_stride)))) then
+                valid = .false.
+                return
+            endif
+            eccentricity = a(j+3)
+            if (rv_orbit_hkl.ne.0) eccentricity = sqrt(a(j+3)**2+a(j+4)**2)
+            if (a(j+2)<=0.d0 .or. eccentricity<0.d0 .or. eccentricity>=1.d0) then
+                valid = .false.
+                return
+            endif
+        enddo
+    end function rv_valid_orbits
+
+    subroutine rv_project_free(values, ia, ma, ndim, origin)
+        integer, intent(in) :: ma, ndim, ia(ma)
+        real(8), intent(inout) :: values(ndim)
+        real(8), optional, intent(in) :: origin(ndim)
+        integer :: i, j
+        real(8) :: displacement
+        if (.not.rv_constraints_active) return
+        j = 0
+        do i = 1, ma
+            if (ia(i).eq.0) cycle
+            j = j+1
+            if (present(origin)) then
+                displacement = values(j)-origin(j)
+                ! Build an inward simplex edge when its initial edge points out.
+                if (values(j)<rv_lower(i) .or. values(j)>rv_upper(i)) then
+                    values(j) = origin(j)-displacement
+                endif
+            endif
+            values(j) = max(rv_lower(i),min(rv_upper(i),values(j)))
+        enddo
+    end subroutine rv_project_free
+
+    subroutine rv_add_prior_matrix(a, ia, ma, chisq, alpha, beta, nalp)
+        integer, intent(in) :: ma, nalp, ia(ma)
+        real(8), intent(in) :: a(ma)
+        real(8), intent(inout) :: chisq, alpha(nalp,nalp), beta(ma)
+        real(8) :: penalty, gradient(200), curvature(200), positive_curvature
+        logical :: valid
+        integer :: i, j
+        call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
+        if (.not.valid) then
+            chisq = huge(1.d0)/100.d0
+            return
+        endif
+        chisq = chisq+2.d0*penalty
+        j = 0
+        do i = 1, ma
+            if (ia(i).eq.0) cycle
+            j = j+1
+            beta(j) = beta(j)-gradient(i)
+            ! A positive local model gives a descent step for concave log priors.
+            positive_curvature = max(0.d0,curvature(i))
+            alpha(j,j) = alpha(j,j)+positive_curvature
+        enddo
+    end subroutine rv_add_prior_matrix
+
+    subroutine rv_covariance_prior(a, ia, ma, matrix, ndim, leading)
+        integer, intent(in) :: ma, ndim, leading, ia(ma)
+        real(8), intent(in) :: a(ma)
+        real(8), intent(inout) :: matrix(leading,leading)
+        real(8) :: penalty, gradient(200), curvature(200)
+        integer :: i, j
+        logical :: valid
+        if (.not.rv_constraints_active) return
+        call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
+        j = 0
+        do i = 1, ma
+            if (ia(i).eq.0) cycle
+            j = j+1
+            ! Restore the exact prior curvature for the posterior covariance.
+            matrix(j,j) = matrix(j,j)+min(0.d0,curvature(i))
+        enddo
+    end subroutine rv_covariance_prior
+
+    subroutine rv_publish_prior(a, ia, ma, loglik, covar)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_negative_inf
+        integer, intent(in) :: ma, ia(200)
+        real(8), intent(in) :: a(200), loglik
+        real(8), intent(inout) :: covar(200,200)
+        real(8) :: penalty, gradient(200), curvature(200), tolerance
+        integer :: i
+        logical :: valid
+        call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
+        rv_log_prior = -penalty
+        if (.not.valid) rv_log_prior = ieee_value(0.d0,ieee_negative_inf)
+        rv_log_posterior = loglik+rv_log_prior
+        if (.not.rv_constraints_active) return
+        do i = 1, ma
+            if (ia(i).eq.0) cycle
+            tolerance = 1.d-8*max(1.d0,abs(a(i)))
+            if (a(i)-rv_lower(i)<=tolerance .or. rv_upper(i)-a(i)<=tolerance) then
+                ! A symmetric Gaussian error is unavailable at an active bound.
+                covar(i,i) = ieee_value(0.d0, ieee_quiet_nan)
+            endif
+        enddo
+    end subroutine rv_publish_prior
+
+    real(8) function rv_bound_output(value, index) result(reported)
+        real(8), intent(in) :: value
+        integer, intent(in) :: index
+        real(8) :: tolerance
+        reported = value
+        if (.not.rv_constraints_active) return
+        if (rv_prior_flags(index).eq.0) return
+        if (rv_periodic(index)) then
+            reported = rv_physical_lower(index)+modulo(value-rv_physical_lower(index),360.d0)
+            return
+        endif
+        tolerance = 64.d0*epsilon(1.d0)*max(1.d0,abs(value))
+        if (value<rv_physical_lower(index)) then
+            if (rv_physical_lower(index)-value<=tolerance) reported = rv_physical_lower(index)
+        elseif (value>rv_physical_upper(index)) then
+            if (value-rv_physical_upper(index)<=tolerance) reported = rv_physical_upper(index)
+        endif
+    end function rv_bound_output
+
+    subroutine rv_bound_results(planets, offsets, jitters, summary, npl, ndset, mode)
+        integer, intent(in) :: npl, ndset
+        real(8), intent(inout) :: planets(npl,17,2), offsets(ndset,2), jitters(ndset,2)
+        real(8), intent(inout) :: summary(9+2*npl)
+        character(*), intent(in) :: mode
+        integer :: i, j, index, stride, column, base
+        if (.not.rv_constraints_active) return
+        stride = rv_orbit_stride
+        do i = 1, npl
+            do j = 1, stride
+                index = stride*(i-1)+j
+                column = j
+                if (stride.eq.6 .and. j.eq.6) column = 8
+                planets(i,column,1) = rv_bound_output(planets(i,column,1),index)
+            enddo
+        enddo
+        base = stride*npl
+        do i = 1, ndset
+            offsets(i,1) = rv_bound_output(offsets(i,1),base+i)
+        enddo
+        base = base+ndset
+        if (mode.eq.'amoeba' .or. mode.eq.'amoeba_dyn') then
+            do i = 1, ndset
+                jitters(i,1) = rv_bound_output(jitters(i,1),base+i)
+            enddo
+            base = base+ndset
+        endif
+        summary(1) = rv_bound_output(summary(1),base+1)
+        summary(3) = rv_bound_output(summary(3),base+2)
+    end subroutine rv_bound_results
+
+    subroutine rv_bounded_lm_step(matrix, rhs, a, ia, ma, ndim, leading, success)
+        integer, intent(in) :: ma, ndim, leading, ia(ma)
+        real(8), intent(in) :: matrix(leading,leading), a(ma)
+        real(8), intent(inout) :: rhs(ma)
+        logical, intent(out) :: success
+        real(8) :: reduced(200,200), residual(200), direction(200), solution(200)
+        real(8) :: low(200), high(200), target(200), alpha, fraction, violation, worst
+        integer :: active(200), i, j, iteration, hit, release, rv_status
+        common /RVERROR/ rv_status
+
+        success = .false.
+        j = 0
+        do i = 1, ma
+            if (ia(i).eq.0) cycle
+            j = j+1
+            low(j) = rv_lower(i)-a(i)
+            high(j) = rv_upper(i)-a(i)
+        enddo
+        target(1:ndim) = rhs(1:ndim)
+        solution = 0.d0
+        active = 0
+        do iteration = 1, 10*ndim+10
+            reduced(1:ndim,1:ndim) = matrix(1:ndim,1:ndim)
+            residual(1:ndim) = target(1:ndim)-matmul(matrix(1:ndim,1:ndim),solution(1:ndim))
+            do i = 1, ndim
+                if (active(i).eq.0) cycle
+                reduced(i,1:ndim) = 0.d0
+                reduced(1:ndim,i) = 0.d0
+                reduced(i,i) = 1.d0
+                residual(i) = 0.d0
+            enddo
+            direction = residual
+            call rv_gaussj(reduced, ndim, 200, direction, 1, 1)
+            if (rv_status.ne.0) return
+            alpha = 1.d0
+            hit = 0
+            do i = 1, ndim
+                if (active(i).ne.0 .or. direction(i).eq.0.d0) cycle
+                if (direction(i)>0.d0) then
+                    fraction = (high(i)-solution(i))/direction(i)
+                else
+                    fraction = (low(i)-solution(i))/direction(i)
+                endif
+                if (fraction>=alpha) cycle
+                alpha = max(0.d0,fraction)
+                hit = i
+            enddo
+            solution(1:ndim) = max(low(1:ndim), &
+                min(high(1:ndim),solution(1:ndim)+alpha*direction(1:ndim)))
+            if (hit.ne.0) then
+                active(hit) = merge(1,-1,direction(hit)>0.d0)
+                cycle
+            endif
+            residual(1:ndim) = target(1:ndim)-matmul(matrix(1:ndim,1:ndim),solution(1:ndim))
+            worst = 1.d-10
+            release = 0
+            do i = 1, ndim
+                if (active(i).eq.0) cycle
+                violation = -active(i)*residual(i)/sqrt(max(abs(matrix(i,i)),1.d-30))
+                if (violation<=worst) cycle
+                worst = violation
+                release = i
+            enddo
+            if (release.eq.0) then
+                rhs(1:ndim) = solution(1:ndim)
+                success = .true.
+                return
+            endif
+            active(release) = 0
+        enddo
+    end subroutine rv_bounded_lm_step
 end module rv_optimizer_state
 
 !cc   By Trifon Trifonov trifon@hku.hk
@@ -65,10 +686,12 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
         final_params, &
         res_array, fit_return, &
         bestpar_1, bestpar_2, bestpar_3, bestpar_4, &
-        fit_array, dynamical_planets, coplar_inc, optimizer_options)
+        fit_array, dynamical_planets, coplar_inc, optimizer_options, parameter_bounds, prior_options, angular_prior_options)
     use rv_optimizer_state
     implicit none
     real(8), optional, intent(in) :: optimizer_options(9)
+    real(8), optional, intent(in) :: parameter_bounds(200,2), prior_options(200,6)
+    real(8), optional, intent(in) :: angular_prior_options(200,3)
     integer :: rv_status
     common /RVERROR/ rv_status
 
@@ -130,6 +753,8 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
     common /DSBLK/ npl, ndset, idsmax, idset, gr_flag
     
     call configure_optimizer(optimizer_options)
+    rv_stellar_mass = st_mass
+    call set_optimizer_deadline(when_to_kill)
     if(amoebastarts==0) opt_active=.false.
     call rv_capacity_check(ndset_in, npl_in, ndata, nt, writeflag_fit)
     if (rv_status.ne.0) return
@@ -182,6 +807,9 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
             array_npl, &
             final_params, coplar_inc,jit_flag)
     if (rv_status.ne.0) return
+    call configure_rv_priors(parameter_bounds, prior_options, angular_prior_options, &
+            a, ia, ma, npl, ndset, hkl, mode)
+    if (rv_status.ne.0) return
     
     
     i = 0
@@ -192,7 +820,7 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
     call cpu_time(t_init)    
     
     do while (dabs(dloglikk)>=rvopt(9))
-        if (i.eq.amoebastarts .or. budget_reached()) then
+        if (mfit.eq.0 .or. i.eq.amoebastarts .or. budget_reached()) then
             i = 0
             exit
         endif
@@ -242,60 +870,66 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
 
     opt_active=.false.
     if (amoebastarts.gt.0 .and. mfit.gt.0) then
+        opt_covariance_active = .true.
         call simplex_covariance(0, ndata, x, y, sig, ts, a, ia, ma, mfit, &
                 hkl, jit_flag, dble(epsil), dble(deltat), npl, &
                 dynamical_planets, coplar_inc, covar)
+        opt_covariance_active = .false.
     endif
 
     idset = 1
     chisq = 0.d0
     loglik = 0.d0
 
-    if (hkl.eq.0) then
-        do i = 1, npl
-            j = 6 * (i - 1)
+    if (.not.rv_constraints_active) then
+        if (hkl.eq.0) then
+            do i = 1, npl
+                j = 6 * (i - 1)
 
-            if (a(j + 2)<0.d0) then  !if P<0, set P>0
-                a(j + 2) = abs(a(j + 2))
-            endif
+                if (a(j + 2)<0.d0) then  !if P<0, set P>0
+                    a(j + 2) = abs(a(j + 2))
+                endif
 
-            if (a(j + 1)<0.d0) then  !if K<0, set K>0 and w = w+PI
-                a(j + 4) = a(j + 4) + PI
-                a(j + 1) = abs(a(j + 1))
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-            endif
-            if (a(j + 3)<0.d0) then  !if e<0, set e>0 and w=w+PI, M0=M0-PI
-                a(j + 3) = abs(a(j + 3))
-                a(j + 4) = a(j + 4) + PI
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-                a(j + 5) = a(j + 5) - PI
-                if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
-            endif
-            if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            !if (a(j+6)<0.d0) a(j+6) = dmod(a(j+6)+2.d0*PI, 2.d0*PI)
+                if (a(j + 1)<0.d0) then  !if K<0, set K>0 and w = w+PI
+                    a(j + 4) = a(j + 4) + PI
+                    a(j + 1) = abs(a(j + 1))
+                    if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+                endif
+                if (a(j + 3)<0.d0) then  !if e<0, set e>0 and w=w+PI, M0=M0-PI
+                    a(j + 3) = abs(a(j + 3))
+                    a(j + 4) = a(j + 4) + PI
+                    if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+                    a(j + 5) = a(j + 5) - PI
+                    if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
+                endif
+                if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
+                !if (a(j+6)<0.d0) a(j+6) = dmod(a(j+6)+2.d0*PI, 2.d0*PI)
 
-            if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            !if (a(j+6)>2.d0*PI) a(j+6) = dmod(a(j+6), 2.d0*PI )
-        enddo
-    else
-!        write(*,*) "TEST", hkl
-        do i = 1, npl
-            j = 6 * (i - 1)
-            if (a(j + 1)<0.d0) then  !if K<0, set K>0 and w = w+PI
-                a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
-                a(j + 3) = -1.d0 * a(j + 3)
-                a(j + 1) = abs(a(j + 1))
-            endif
+                if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
+                if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
+                !if (a(j+6)>2.d0*PI) a(j+6) = dmod(a(j+6), 2.d0*PI )
+            enddo
+        else
+    !        write(*,*) "TEST", hkl
+            do i = 1, npl
+                j = 6 * (i - 1)
+                if (a(j + 1)<0.d0) then  !if K<0, set K>0 and w = w+PI
+                    a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
+                    a(j + 3) = -1.d0 * a(j + 3)
+                    a(j + 5) = a(j + 5) + PI
+                    a(j + 1) = abs(a(j + 1))
+                endif
 
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            !if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
-            !if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
-        enddo
+                if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
+                !if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
+                !if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
+            enddo
+        endif
+     
     endif
- 
+
     if (jit_flag.ne.0) then  
         fixed_jitt = a(6 * npl + ndset + 1)
         do i = 2, ndset
@@ -336,7 +970,8 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
     enddo
 
     rms = dsqrt(rms / dble(ndata))
-    fit_return = (/ loglik, chisq / dble(ndata - mfit), chisq, rms /)
+    call rv_publish_prior(a, rv_prior_flags, ma, loglik, covar)
+    fit_return = (/ loglik, rv_reduced_chi2(chisq, ndata, mfit), chisq, rms /)
 
     call MA_J_kepamo (a, ma, npl, st_mass, mass, ap, hkl, gr_flag)
 
@@ -381,8 +1016,12 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
                 a(6 * npl + 2 * ndset + 2), &
                 dsqrt(covar(6 * npl + 2 * ndset + 2, 6 * npl + 2 * ndset + 2)), &
                 dble(ndata), dble(mfit), rms, &
-                chisq / dble(ndata - mfit), x0, (j_mass(i + 1), i = 1, npl), &
+                rv_reduced_chi2(chisq, ndata, mfit), x0, (j_mass(i + 1), i = 1, npl), &
                 (ap(i) / 1.49597892d11, i = 1, npl) /)
+    endif
+
+    if (writeflag_best_par>0) then
+        call rv_bound_results(bestpar_1, bestpar_2, bestpar_3, bestpar_4, npl, ndset, mode)
     endif
 
     if(writeflag_fit>0) then
@@ -419,10 +1058,12 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
         final_params, &
         res_array, fit_return, &
         bestpar_1, bestpar_2, bestpar_3, bestpar_4, &
-        fit_array, dynamical_planets, coplar_inc, optimizer_options)
+        fit_array, dynamical_planets, coplar_inc, optimizer_options, parameter_bounds, prior_options, angular_prior_options)
     use rv_optimizer_state
     implicit none
     real(8), optional, intent(in) :: optimizer_options(9)
+    real(8), optional, intent(in) :: parameter_bounds(200,2), prior_options(200,6)
+    real(8), optional, intent(in) :: angular_prior_options(200,3)
     real(8) :: opt_ftol, a_before(200)
     integer :: opt_maxiter
     integer :: rv_status
@@ -466,7 +1107,7 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
     real(8) :: wdot(NPLMAX), u_wdot(NPLMAX)
 
     real(4) :: t_stop, t_init
-    real(8) :: PI, twopi, alamda, ochisq, dchisq      
+    real(8) :: PI, twopi, sig2i, alamda, ochisq, dchisq      
       
     integer, intent(in) :: dynamical_planets(npl_in)
     
@@ -486,6 +1127,8 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
     common /DSBLK/ npl, ndset, idsmax, idset, gr_flag
     
     call configure_optimizer(optimizer_options)
+    rv_stellar_mass = st_mass
+    call set_optimizer_deadline(when_to_kill)
     if(amoebastarts==0) opt_active=.false.
     opt_maxiter=200
     if(rvopt(1)>0.d0) opt_maxiter=int(rvopt(1))
@@ -539,20 +1182,20 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
             array_npl, &
             final_params, coplar_inc,jit_flag)
     if (rv_status.ne.0) return
+    call configure_rv_priors(parameter_bounds, prior_options, angular_prior_options, &
+            a, ia, ma, npl, ndset, hkl, mode)
+    if (rv_status.ne.0) return
     ! Hack to make it compatible with the loglik code
     if (amoebastarts.eq.0) then
         alamda = -1.d0
-        mfit = 0
-        do j = 1, ma
-            ia(j) = 0
-        enddo
-
         call MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, MMAX, &
                 chisq, rvkep_keplm, alamda, loglik, jitt, hkl)
+        if (rv_status.ne.0) return
     else
         alamda = -1.d0
         call MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, MMAX, &
                 chisq, rvkep_keplm, alamda, loglik, jitt, hkl)
+        if (rv_status.ne.0) return
 
         i = 0
         dchisq = 10.d0
@@ -568,6 +1211,7 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
             ochisq = chisq
             call MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, MMAX, &
                     chisq, rvkep_keplm, alamda, loglik, jitt, hkl)
+        if (rv_status.ne.0) return
 
             dchisq = chisq - ochisq
         if(rvopt(4)>0.d0 .and. chisq<ochisq) then
@@ -594,11 +1238,18 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
 
     opt_active=.false.
     alamda = 0.d0
-    call MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, MMAX, &
-            chisq, rvkep_keplm, alamda, loglik, jitt, hkl)
+    if (amoebastarts.gt.0 .and. .not.deadline_reached()) then
+        call MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, MMAX, &
+                chisq, rvkep_keplm, alamda, loglik, jitt, hkl)
+        if (rv_status.ne.0) return
+    elseif (amoebastarts.gt.0) then
+        call unavailable_covariance(covar, ia, ma)
+    endif
 
     idset = 1
     rms = 0.d0
+    chisq = 0.d0
+    loglik = 0.d0
 
     do i = 1, ndata
         idset = ts(i)
@@ -614,7 +1265,10 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
                 - a(6 * npl + ndset + 2) * x(i)**2
 
         dy = y_in(i) - ymod(i)
-        rms = rms + (dy)**2
+        rms = rms + dy**2
+        sig2i = 1.d0/(sig(i)**2+jitt(idset)**2)
+        chisq = chisq+dy**2*sig2i
+        loglik = loglik-0.5d0*(dy**2*sig2i+log(twopi/sig2i))
         if (writeflag_RV>0) then
 
                                                        
@@ -627,7 +1281,8 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
     enddo
 
     rms = dsqrt(rms / dble(ndata))
-    fit_return = (/ loglik, chisq / dble(ndata - mfit), chisq, rms /)
+    call rv_publish_prior(a, rv_prior_flags, ma, loglik, covar)
+    fit_return = (/ loglik, rv_reduced_chi2(chisq, ndata, mfit), chisq, rms /)
 
     call MA_J_keplm (a, ma, npl, st_mass, mass, ap, hkl, gr_flag)
 
@@ -670,8 +1325,12 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
                 a(6 * npl + ndset + 2), &
                 dsqrt(covar(6 * npl + ndset + 2, 6 * npl + ndset + 2)), &
                 dble(ndata), dble(mfit), rms, &
-                chisq / dble(ndata - mfit), x0, (j_mass(i + 1), i = 1, npl), &
+                rv_reduced_chi2(chisq, ndata, mfit), x0, (j_mass(i + 1), i = 1, npl), &
                 (ap(i) / 1.49597892d11, i = 1, npl) /)
+    endif
+
+    if (writeflag_best_par>0) then
+        call rv_bound_results(bestpar_1, bestpar_2, bestpar_3, bestpar_4, npl, ndset, mode)
     endif
 
     if(writeflag_fit>0) then
@@ -707,10 +1366,12 @@ subroutine dynfit_amoeba(epsil, deltat, amoebastarts, &
         final_params, &
         res_array, fit_return, &
         bestpar_1, bestpar_2, bestpar_3, bestpar_4, &
-        fit_array, dynamical_planets, coplar_inc, optimizer_options)
+        fit_array, dynamical_planets, coplar_inc, optimizer_options, parameter_bounds, prior_options, angular_prior_options)
     use rv_optimizer_state
     implicit none
     real(8), optional, intent(in) :: optimizer_options(9)
+    real(8), optional, intent(in) :: parameter_bounds(200,2), prior_options(200,6)
+    real(8), optional, intent(in) :: angular_prior_options(200,3)
     integer :: rv_status
     common /RVERROR/ rv_status
     
@@ -794,6 +1455,8 @@ subroutine dynfit_amoeba(epsil, deltat, amoebastarts, &
 
 
     call configure_optimizer(optimizer_options)
+    rv_stellar_mass = st_mass
+    call set_optimizer_deadline(when_to_kill)
     if(amoebastarts==0) opt_active=.false.
     call rv_capacity_check(ndset_in, npl_in, ndata, nt, writeflag_fit)
     if (rv_status.ne.0) return
@@ -823,6 +1486,9 @@ subroutine dynfit_amoeba(epsil, deltat, amoebastarts, &
             array_npl, &
             final_params, coplar_inc,jit_flag)
     if (rv_status.ne.0) return
+    call configure_rv_priors(parameter_bounds, prior_options, angular_prior_options, &
+            a, ia, ma, npl, ndset, hkl, mode)
+    if (rv_status.ne.0) return
 
     i = 0
     dloglikk = 10.d0
@@ -832,7 +1498,7 @@ subroutine dynfit_amoeba(epsil, deltat, amoebastarts, &
 
     
     do while (dabs(dloglikk)>=rvopt(9))
-        if (i.eq.amoebastarts .or. budget_reached()) then
+        if (mfit.eq.0 .or. i.eq.amoebastarts .or. budget_reached()) then
             i = 0
             exit
         endif
@@ -882,9 +1548,11 @@ subroutine dynfit_amoeba(epsil, deltat, amoebastarts, &
 
     opt_active=.false.
     if (amoebastarts.gt.0 .and. mfit.gt.0) then
+        opt_covariance_active = .true.
         call simplex_covariance(1, ndata, t, ys, sigs, ts, a, ia, ma, mfit, &
                 hkl, jit_flag, epsil, deltat, npl, &
                 dynamical_planets, coplar_inc, covar)
+        opt_covariance_active = .false.
     endif
 
     call io_write_bf_ewcop_fin_dynamo(a, covar, t, ys, ndata, ts, &
@@ -916,10 +1584,12 @@ subroutine dynfit_lm(epsil, deltat, amoebastarts, &
         final_params, &
         res_array, fit_return, &
         bestpar_1, bestpar_2, bestpar_3, bestpar_4, &
-        fit_array, dynamical_planets, coplar_inc, optimizer_options)
+        fit_array, dynamical_planets, coplar_inc, optimizer_options, parameter_bounds, prior_options, angular_prior_options)
     use rv_optimizer_state
     implicit none
     real(8), optional, intent(in) :: optimizer_options(9)
+    real(8), optional, intent(in) :: parameter_bounds(200,2), prior_options(200,6)
+    real(8), optional, intent(in) :: angular_prior_options(200,3)
     real(8) :: opt_ftol, a_before(200)
     integer :: opt_maxiter
     integer :: rv_status
@@ -1001,6 +1671,8 @@ subroutine dynfit_lm(epsil, deltat, amoebastarts, &
 !f2py depend(dt) fit_array
  
     call configure_optimizer(optimizer_options)
+    rv_stellar_mass = st_mass
+    call set_optimizer_deadline(when_to_kill)
     if(amoebastarts==0) opt_active=.false.
     opt_maxiter=200
     if(rvopt(1)>0.d0) opt_maxiter=int(rvopt(1))
@@ -1051,17 +1723,22 @@ subroutine dynfit_lm(epsil, deltat, amoebastarts, &
         mfit = count(ia(1:ma).ne.0)
     endif
 
+    call configure_rv_priors(parameter_bounds, prior_options, angular_prior_options, &
+            a, ia, ma, npl, ndset, hkl, mode)
+    if (rv_status.ne.0) return
     !*****set alamda to be negtive for initializing******
     call cpu_time(t_init)
     alamda = -1.d0
     call MRQMIN_dynlm (t, ts, ys, sigs, ndata, a, ia, ma, covar, alpha, MMAX, &
             chisq, rvkep_ewcop_fin, alamda, loglik, jitt, epsil, deltat, hkl, coplar_inc, &
         dynamical_planets)
+        if (rv_status.ne.0) return
 
     i = 0
     dchisq = 10.d0
     ochisq = chisq
     do while ((chisq>=ochisq).or.(dchisq<-opt_ftol))
+        if (amoebastarts.eq.0) exit
         call cpu_time(t_stop)
         if (when_to_kill.gt.0.0.and.(t_stop-t_init)>=when_to_kill) then
             write(*,*) 'Max. time=', when_to_kill, &
@@ -1079,6 +1756,7 @@ subroutine dynfit_lm(epsil, deltat, amoebastarts, &
         call MRQMIN_dynlm (t, ts, ys, sigs, ndata, a, ia, ma, covar, alpha, &
                 MMAX, chisq, rvkep_ewcop_fin, alamda, loglik, jitt, epsil, deltat, hkl, coplar_inc, &
         dynamical_planets)
+        if (rv_status.ne.0) return
 
         dchisq = chisq - ochisq
         if(rvopt(4)>0.d0 .and. chisq<ochisq) then
@@ -1103,9 +1781,14 @@ subroutine dynfit_lm(epsil, deltat, amoebastarts, &
     opt_active=.false.
     alamda = 0.d0
 
-    call MRQMIN_dynlm (t, ts, ys, sigs, ndata, a, ia, ma, covar, alpha, MMAX, &
-            chisq, rvkep_ewcop_fin, alamda, loglik, jitt, epsil, deltat, hkl, coplar_inc, &
-        dynamical_planets)
+    if (amoebastarts.gt.0 .and. .not.deadline_reached()) then
+        call MRQMIN_dynlm (t, ts, ys, sigs, ndata, a, ia, ma, covar, alpha, MMAX, &
+                chisq, rvkep_ewcop_fin, alamda, loglik, jitt, epsil, deltat, hkl, coplar_inc, &
+                dynamical_planets)
+        if (rv_status.ne.0) return
+    elseif (amoebastarts.gt.0) then
+        call unavailable_covariance(covar, ia, ma)
+    endif
 
     call io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
              ma, mfit, t0, t_max, sigs, chisq, rms, writeflag_RV, &
@@ -1120,8 +1803,11 @@ end subroutine dynfit_lm
 
 subroutine compute_abs_loglik_kep(ndata, x, y, a2, dyda, ma, mfit, ts, &
         sig, loglik, a, ia, hkl,jit_flag)
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use rv_optimizer_state
     implicit none
+    real(8) :: penalty, prior_gradient(200), prior_curvature(200)
+    logical :: prior_valid
 
     integer :: MMAX, NDSMAX, npl, ndset, idset, mfit, gr_flag, jit_flag
     parameter (MMAX = 200, NDSMAX = 20)
@@ -1138,7 +1824,7 @@ subroutine compute_abs_loglik_kep(ndata, x, y, a2, dyda, ma, mfit, ts, &
     if(budget_reached()) then
         loglik=huge(1.d0)/100.d0;return
     endif
-    if(opt_active) opt_evals=opt_evals+1
+    if (opt_active .or. opt_covariance_active) opt_evals = opt_evals+1
     loglik = 0.d0
     j = 0
     do i = 1, ma
@@ -1159,10 +1845,20 @@ subroutine compute_abs_loglik_kep(ndata, x, y, a2, dyda, ma, mfit, ts, &
         enddo
     endif
   
+    call rv_prior_terms(a3, ma, penalty, prior_gradient, prior_curvature, prior_valid)
+    if (.not.prior_valid) then
+        loglik = huge(1.d0)/100.d0
+        return
+    endif
+
     do i = 1, ndata
         idset = ts(i)
         
         call RVKEP_kepamo (x(i), a3, y2(i), y2_pl(:,i), dyda, ma, idset, hkl)
+        if (.not.ieee_is_finite(y2(i))) then
+            loglik = huge(1.d0)/100.d0
+            return
+        endif
         y_in(i) = y(i) - a3(6 * npl + idset) - &
                 a3(6 * npl + 2 * ndset + 1) * x(i)&
                 - a3(6 * npl + 2 * ndset + 2) * x(i)**2
@@ -1179,7 +1875,7 @@ subroutine compute_abs_loglik_kep(ndata, x, y, a2, dyda, ma, mfit, ts, &
                 dlog(dsqrt(TWOPI * (sig(i)**2 + &
                         a3(6 * npl + ndset + idset)**2)))
     enddo
-    loglik = loglik - ndata * dlog(dsqrt(TWOPI))
+    loglik = loglik - ndata * dlog(dsqrt(TWOPI)) + penalty
     return
 end
 
@@ -1190,6 +1886,8 @@ subroutine compute_abs_loglik_dyn(ndata, x, y, a2, ma, mfit, ts, &
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use rv_optimizer_state
     implicit none
+    real(8) :: penalty, prior_gradient(200), prior_curvature(200)
+    logical :: prior_valid
     integer :: MMAX, npl, ndset, NDSMAX, idset, mfit, hkl, gr_flag,ndata
     parameter (MMAX = 200, NDSMAX = 20)
     real(8) :: twopi, loglik, fixed_jitt
@@ -1223,8 +1921,14 @@ subroutine compute_abs_loglik_dyn(ndata, x, y, a2, ma, mfit, ts, &
     if(budget_reached()) then
         loglik=huge(1.d0)/100.d0;return
     endif
-    if(opt_active) opt_evals=opt_evals+1
+    if (opt_active .or. opt_covariance_active) opt_evals = opt_evals+1
     loglik = 0.d0
+
+    call rv_prior_terms(a3, ma, penalty, prior_gradient, prior_curvature, prior_valid)
+    if (.not.prior_valid) then
+        loglik = huge(1.d0)/100.d0
+        return
+    endif
 
     call RVKEP_dynamo (x, a3, y2, y_pl, ma, ndata, epsil, deltat, hkl, &
             dynamical_planets, ts, coplar_inc)
@@ -1248,7 +1952,7 @@ subroutine compute_abs_loglik_dyn(ndata, x, y, a2, ma, mfit, ts, &
                 dlog(dsqrt(twopi * (sig(i)**2 + &
                         a3(7 * npl + ndset + idset)**2)))
     enddo
-    loglik = loglik - ndata * dlog(dsqrt(TWOPI))
+    loglik = loglik - ndata * dlog(dsqrt(TWOPI)) + penalty
     return
 end
 
@@ -1305,6 +2009,7 @@ subroutine io_read_data(ndata, t, ts, ys, sigs, jitt, epoch, t0, t_max, &
     off(1:ndset) = files_param(:, 1)
     u_off(1:ndset) = int(files_param(:, 2))
     jitt(1:ndset) = files_param(:, 3)
+    if (jit_flag.ne.0) jitt(1:ndset) = jitt(1)
     u_jit(1:ndset) = int(files_param(:, 4))
     t(1:ndata) = data_array(:, 1)
     ys(1:ndata) = data_array(:, 2)
@@ -1388,6 +2093,7 @@ subroutine io_read_data(ndata, t, ts, ys, sigs, jitt, epoch, t0, t_max, &
             u_cap0m = int(array_npl(j, 7, 2))
             ar(i + 6) = array_npl(j, 8, 1)
             iar(i + 6) = int(array_npl(j, 8, 2))
+            if (gr_flag.ne.0) iar(i + 6) = 0
 
             wdot(j) = 0
             u_wdot(j) = 0
@@ -1466,6 +2172,7 @@ end
 
  
 subroutine RVKEP_kepamo (x, a, y, y_pl, dyda, ma, ts, hkl)
+    use rv_optimizer_state, only: rv_stellar_mass
     implicit none
     real(8) :: PI, TWOPI
     parameter (PI = 3.14159265358979d0)
@@ -1519,7 +2226,7 @@ subroutine RVKEP_kepamo (x, a, y, y_pl, dyda, ma, ts, hkl)
             omega(i) = a2(j + 4)
             capmm(i) = a2(j + 5)
 
-            if(gr_flag.ne.0) call MA_J_kepamo (a2, ma, npl, 1.0d0, &
+            if(gr_flag.ne.0) call MA_J_kepamo (a2, ma, npl, rv_stellar_mass, &
                     mass, ap, hkl, gr_flag)
 
             omegad(i) = a2(j + 6)
@@ -1530,6 +2237,7 @@ subroutine RVKEP_kepamo (x, a, y, y_pl, dyda, ma, ts, hkl)
             if (a2(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
                 a2(j + 4) = -1.d0 * a2(j + 4) !which is h = -h, k = -k
                 a2(j + 3) = -1.d0 * a2(j + 3)
+                a2(j + 5) = a2(j + 5) + PI
                 a2(j + 1) = dabs(a2(j + 1))
             endif
 
@@ -1546,7 +2254,7 @@ subroutine RVKEP_kepamo (x, a, y, y_pl, dyda, ma, ts, hkl)
             if(capmm(i)<0.d0)capmm(i) = dmod(capmm(i) + 2.d0 * PI, 2.d0 * PI)
             if(capmm(i)>0.d0)capmm(i) = dmod(capmm(i), 2.d0 * PI)
 
-            if(gr_flag.ne.0) call MA_J_kepamo (a2, ma, npl, 1.0d0, &
+            if(gr_flag.ne.0) call MA_J_kepamo (a2, ma, npl, rv_stellar_mass, &
                     mass, ap, hkl, gr_flag)            
             omegad(i) = a2(j + 6)
         enddo
@@ -1577,7 +2285,7 @@ subroutine RVKEP_kepamo (x, a, y, y_pl, dyda, ma, ts, hkl)
             y = y + a2(1 + i) * fac1
             dyda(1 + i) = fac1
             dyda(2 + i) = -TWOPI * fac3 * x / a2(2 + i)**2
-            dyda(3 + i) = -a2(1 + i) * sine * (2.d0 - ecc(j)**2 - ecc(j) * cose) * &
+            dyda(3 + i) = a2(1 + i) * cosw - a2(1 + i) * sine * (2.d0 - ecc(j)**2 - ecc(j) * cose) * &
                     fac2 / dsqrt(1.d0 - ecc(j)**2)
             dyda(4 + i) = -a2(1 + i) * (sinw * cosf + cosw * sinf + ecc(j) * sinw)
             dyda(5 + i) = fac3
@@ -1659,6 +2367,9 @@ subroutine prepare_for_amoeba_kep(p, mp, np, y, a, ia, ma, mfit, funk, &
             p(i,1:mfit)=p(1,1:mfit)+rvopt(6)*(p(i,1:mfit)-p(1,1:mfit))
         enddo
     endif
+    do i = 2, mfit+1
+        call rv_project_free(p(i,1:mfit), ia, ma, mfit, p(1,1:mfit))
+    enddo
     do i = 1, mfit + 1
         do j = 1, mfit
             a2(j) = p(i, j)
@@ -1846,6 +2557,9 @@ subroutine prepare_for_amoeba_dyn(p, mp, np, y, a, ia, ma, mfit, funk, &
             p(i,1:mfit)=p(1,1:mfit)+rvopt(6)*(p(i,1:mfit)-p(1,1:mfit))
         enddo
     endif
+    do i = 2, mfit+1
+        call rv_project_free(p(i,1:mfit), ia, ma, mfit, p(1,1:mfit))
+    enddo
     do i = 1, mfit + 1
         do j = 1, mfit
             a2(j) = p(i, j)
@@ -1969,6 +2683,7 @@ END
 
 FUNCTION amotry_kep(p, y, psum, mp, np, ndim, funk, ihi, fac, ndata, x, z, &
         dyda, ma, ts, sig, a, ia, hkl, jit_flag)
+    use rv_optimizer_state, only: rv_project_free
     implicit none
     integer :: ihi, mp, ndim, np, NMAX, MMAX, ma, ts(ndata), ndata
     PARAMETER (NMAX = 20, MMAX = 200)
@@ -1984,6 +2699,7 @@ FUNCTION amotry_kep(p, y, psum, mp, np, ndim, funk, ihi, fac, ndata, x, z, &
     do j = 1, ndim
         ptry(j) = psum(j) * fac1 - p(ihi, j) * fac2
     enddo
+    call rv_project_free(ptry, ia, ma, ndim)
     call funk(ndata, x, z, ptry, dyda, ma, ndim, ts, sig, loglik, &
             a, ia, hkl,jit_flag)
 
@@ -2003,6 +2719,7 @@ END
 FUNCTION amotry_dyn(p, y, psum, mp, np, ndim, funk, ihi, fac, ndata, x, z, &
         ma, ts, sig, a, ia, epsil, deltat, hkl, npl, &
         dynamical_planets, coplar_inc, jit_flag)
+    use rv_optimizer_state, only: rv_project_free
     implicit none
     integer ::  ihi, mp, ndim, np, NMAX, MMAX, ma, ts(ndata), ndata
     PARAMETER (NMAX = 20, MMAX = 200)
@@ -2019,6 +2736,7 @@ FUNCTION amotry_dyn(p, y, psum, mp, np, ndim, funk, ihi, fac, ndata, x, z, &
         ptry(j) = psum(j) * fac1 - p(ihi, j) * fac2
     enddo
     
+    call rv_project_free(ptry, ia, ma, ndim)
     call funk(ndata, x, z, ptry, ma, ndim, ts, sig, loglik, &
             a, ia, epsil, deltat, hkl, &
             dynamical_planets, coplar_inc, jit_flag)
@@ -2087,7 +2805,7 @@ subroutine MA_J_kepamo (a, ma, npl, m0, mass, ap, hkl, gr_flag)
         do while (dm>0)
             if (i.eq.0) then
                 mtotal = m0
-                mass(i + 2) = a(6 * i + 1) * (TWOPI / mm(i + 1) * (m0 + mpold(i + 1))**2 / &
+                mass(i + 2) = abs(a(6 * i + 1)) * (TWOPI / mm(i + 1) * (m0 + mpold(i + 1))**2 / &
                         (TWOPI * GMSUN))**THIRD * &
                         dsqrt(1.d0 - ecc**2)
             else
@@ -2095,7 +2813,7 @@ subroutine MA_J_kepamo (a, ma, npl, m0, mass, ap, hkl, gr_flag)
                 do j = 0, i - 1
                     mtotal = mtotal + mass(j + 2)
                 enddo
-                mass(i + 2) = a(6 * i + 1) * (TWOPI / mm(i + 1) * (mtotal&
+                mass(i + 2) = abs(a(6 * i + 1)) * (TWOPI / mm(i + 1) * (mtotal&
                         + mpold(i + 1))**2 / (TWOPI * GMSUN))**THIRD * &
                         dsqrt(1.d0 - ecc**2)
             endif
@@ -2115,8 +2833,14 @@ subroutine MA_J_kepamo (a, ma, npl, m0, mass, ap, hkl, gr_flag)
     if(gr_flag.ne.0) then
         do i = 1, npl
             j = 6 * (i - 1)
-            call gr_corr(ap(i), a(j + 3), mass(1), corr)
-            a(j + 6) = corr * 365.25
+            if (hkl.eq.0) then
+                ecc = a(j + 3)
+            else
+                ecc = sqrt(a(j + 3)**2 + a(j + 4)**2)
+            endif
+            ! Jacobi elements use the total enclosed gravitational mass.
+            call gr_corr(ap(i), ecc, sum(mass(1:i+1)), corr)
+            a(j + 6) = corr * 365.25d0 * 86400.d0
         enddo
     endif
     return
@@ -2147,6 +2871,7 @@ subroutine io_write_bf_ewcop_fin_dynamo (a, covar, t, ys, &
         res_array, fit_return, &
         bestpar_1, bestpar_2, bestpar_3, bestpar_4, &
         fit_array, coplar_inc,jit_flag)
+    use rv_optimizer_state, only: rv_reduced_chi2, rv_publish_prior, rv_prior_flags, rv_constraints_active, rv_bound_results
     implicit none
     integer :: ndata, nt
     real(8) :: PI
@@ -2201,59 +2926,63 @@ subroutine io_write_bf_ewcop_fin_dynamo (a, covar, t, ys, &
     call RVKEP_dynamo(t, a, ymod, ymod_pl, ma, ndata, epsil, deltat, hkl, &
             dynamical_planets, ts, coplar_inc)
 
-    do i = 1, npl
-        j = 7 * (i - 1)
+    if (.not.rv_constraints_active) then
+        do i = 1, npl
+            j = 7 * (i - 1)
 
-        if (hkl.eq.0) then
-            !a(j+2) = 2.d0*PI/(a(j+2)*8.64d4)
-            if (a(j + 2)<0.d0) then  !if P<0, set P>0
-                a(j + 2) = dabs(a(j + 2))
-            endif
+            if (hkl.eq.0) then
+                !a(j+2) = 2.d0*PI/(a(j+2)*8.64d4)
+                if (a(j + 2)<0.d0) then  !if P<0, set P>0
+                    a(j + 2) = dabs(a(j + 2))
+                endif
 
-            if (a(j + 1)<0.d0) then  !if K<0, set K>0 and w = w+PI
-                a(j + 4) = a(j + 4) + PI
-                a(j + 1) = dabs(a(j + 1))
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-            endif
-            if (a(j + 3)<0.d0) then  !if e<0, set e>0 and w=w+PI, M0=M0-PI
-                a(j + 3) = dabs(a(j + 3))
-                a(j + 4) = a(j + 4) + PI
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-                a(j + 5) = a(j + 5) - PI
-                if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
-            endif
-            if(a(j + 3)>=1.d0) then !if e>=1 set it to 0.99 to prevent errors
-                a(j + 3) = 0.99d0
-            endif
-            if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
-            if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
-        else
-            if (a(j + 2)<0.d0) then !if P<0, set P>0
-                a(j + 2) = dabs(a(j + 2))
-            endif
+                if (a(j + 1)<0.d0) then  !if K<0, set K>0 and w = w+PI
+                    a(j + 4) = a(j + 4) + PI
+                    a(j + 1) = dabs(a(j + 1))
+                    if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+                endif
+                if (a(j + 3)<0.d0) then  !if e<0, set e>0 and w=w+PI, M0=M0-PI
+                    a(j + 3) = dabs(a(j + 3))
+                    a(j + 4) = a(j + 4) + PI
+                    if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+                    a(j + 5) = a(j + 5) - PI
+                    if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
+                endif
+                if(a(j + 3)>=1.d0) then !if e>=1 set it to 0.99 to prevent errors
+                    a(j + 3) = 0.99d0
+                endif
+                if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
+                if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
+                if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
+                if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
+            else
+                if (a(j + 2)<0.d0) then !if P<0, set P>0
+                    a(j + 2) = dabs(a(j + 2))
+                endif
 
-            if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
-                a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
-                a(j + 3) = -1.d0 * a(j + 3)
-                a(j + 1) = dabs(a(j + 1))
+                if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
+                    a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
+                    a(j + 3) = -1.d0 * a(j + 3)
+                    a(j + 5) = a(j + 5) + PI
+                    a(j + 1) = dabs(a(j + 1))
+                endif
+
+                if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
+                if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
+                if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
             endif
+        enddo
 
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
-            if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
-        endif
-    enddo
+     
 
- 
+    endif
 
     do i = 1, ndata
         idset = ts(i)
@@ -2282,7 +3011,8 @@ subroutine io_write_bf_ewcop_fin_dynamo (a, covar, t, ys, &
     enddo
 
     rms = dsqrt(rms / dble(ndata))
-    fit_return = (/ loglik, chisq / dble(ndata - mfit), chisq, rms /)
+    call rv_publish_prior(a, rv_prior_flags, ma, loglik, covar)
+    fit_return = (/ loglik, rv_reduced_chi2(chisq, ndata, mfit), chisq, rms /)
 
     if(writeflag_best_par>0) then
         do j = 1, npl
@@ -2299,8 +3029,8 @@ subroutine io_write_bf_ewcop_fin_dynamo (a, covar, t, ys, &
 !            write(*,*)"incl1", dmod(a(i + 6) * 180.d0 / PI, 180.d0)
             bestpar_1(j, :, 1) = (/ a(i + 1), a(i + 2) / 8.64d4, a(i + 3), &
                     best_w, a(i + 5) * 180.d0 / PI, &
-                    dmod(a(i + 6) * 180.d0 / PI, 360.d0), &
-                    dmod(a(i + 7) * 180.d0 / PI, 360.d0), wdot(j), &
+                    merge(a(i + 6) * 180.d0 / PI, dmod(a(i + 6) * 180.d0 / PI, 360.d0), rv_constraints_active), &
+                    merge(a(i + 7) * 180.d0 / PI, dmod(a(i + 7) * 180.d0 / PI, 360.d0), rv_constraints_active), wdot(j), &
                     0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0 /)
             bestpar_1(j, :, 2) = (/ dsqrt(covar(i + 1, i + 1)), &
                     dsqrt(covar(i + 2, i + 2)) / day, &
@@ -2335,8 +3065,12 @@ subroutine io_write_bf_ewcop_fin_dynamo (a, covar, t, ys, &
                 a(7 * npl + 2 * ndset + 2), &
                 dsqrt(covar(7 * npl + 2 * ndset + 2, 7 * npl + 2 * ndset + 2)), &
                 dble(ndata), dble(mfit), rms, &
-                chisq / dble(ndata - mfit), t0, (j_mass(i + 1), i = 1, npl), &
+                rv_reduced_chi2(chisq, ndata, mfit), t0, (j_mass(i + 1), i = 1, npl), &
                 (ap(i) / 1.49597892d11, i = 1, npl) /)
+    endif
+
+    if (writeflag_best_par>0) then
+        call rv_bound_results(bestpar_1, bestpar_2, bestpar_3, bestpar_4, npl, ndset, 'amoeba_dyn')
     endif
 
     if(writeflag_fit>0) then
@@ -2370,6 +3104,7 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
              bestpar_1, bestpar_2, bestpar_3, bestpar_4, &
              fit_array, coplar_inc,jit_flag, &
         dynamical_planets)
+    use rv_optimizer_state, only: rv_reduced_chi2, rv_publish_prior, rv_prior_flags, rv_constraints_active, rv_bound_results
     implicit none
     integer :: ndata, nt
     real(8) :: PI
@@ -2408,57 +3143,61 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
             hkl, dynamical_planets, ts, coplar_inc)
     call MA_J_cop_fin (a, ma, npl, mstar, mass, ap, hkl)
 
-    do i = 1, npl
-        j = 7 * (i - 1)
+    if (.not.rv_constraints_active) then
+        do i = 1, npl
+            j = 7 * (i - 1)
 
-        if (hkl.eq.0) then
-            !a(j+2) = 2.d0*PI/(a(j+2)*8.64d4)
-            if (a(j + 2)<0.d0) then  ! if P<0, set P>0
-                a(j + 2) = abs(a(j + 2))
-            endif
+            if (hkl.eq.0) then
+                !a(j+2) = 2.d0*PI/(a(j+2)*8.64d4)
+                if (a(j + 2)<0.d0) then  ! if P<0, set P>0
+                    a(j + 2) = abs(a(j + 2))
+                endif
 
-            if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
-                a(j + 4) = a(j + 4) + PI
-                a(j + 1) = abs(a(j + 1))
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-            endif
-            if (a(j + 3)<0.d0) then !if e<0, set e>0 and w=w+PI, M0=M0-PI
-                a(j + 3) = abs(a(j + 3))
-                a(j + 4) = a(j + 4) + PI
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-                a(j + 5) = a(j + 5) - PI
-                if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
-            endif
-            if(a(j + 3)>=1.d0) then !if e>=1 set it to 0.99 to prevent errors
-                a(j + 3) = 0.99d0
-            endif
-            if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
-            if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
-        else
-            if (a(j + 2)<0.d0) then  ! if P<0, set P>0
-                a(j + 2) = abs(a(j + 2))
-            endif
+                if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
+                    a(j + 4) = a(j + 4) + PI
+                    a(j + 1) = abs(a(j + 1))
+                    if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+                endif
+                if (a(j + 3)<0.d0) then !if e<0, set e>0 and w=w+PI, M0=M0-PI
+                    a(j + 3) = abs(a(j + 3))
+                    a(j + 4) = a(j + 4) + PI
+                    if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+                    a(j + 5) = a(j + 5) - PI
+                    if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
+                endif
+                if(a(j + 3)>=1.d0) then !if e>=1 set it to 0.99 to prevent errors
+                    a(j + 3) = 0.99d0
+                endif
+                if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
+                if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
+                if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
+                if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
+            else
+                if (a(j + 2)<0.d0) then  ! if P<0, set P>0
+                    a(j + 2) = abs(a(j + 2))
+                endif
 
-            if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
-                a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
-                a(j + 3) = -1.d0 * a(j + 3)
-                a(j + 1) = abs(a(j + 1))
-            endif
+                if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
+                    a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
+                    a(j + 3) = -1.d0 * a(j + 3)
+                    a(j + 5) = a(j + 5) + PI
+                    a(j + 1) = abs(a(j + 1))
+                endif
 
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
-            if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
-        endif
-    enddo
+                if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 6)<0.d0) a(j + 6) = dmod(a(j + 6) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 7)<0.d0) a(j + 7) = dmod(a(j + 7) + 2.d0 * PI, 2.d0 * PI)
+                if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
+                if (a(j + 6)>2.d0 * PI) a(j + 6) = dmod(a(j + 6), 2.d0 * PI)
+                if (a(j + 7)>2.d0 * PI) a(j + 7) = dmod(a(j + 7), 2.d0 * PI)
+            endif
+        enddo
+
+    endif
 
     do i = 1, ndata
         idset = ts(i)
@@ -2487,7 +3226,8 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
     enddo
 
     rms = dsqrt(rms / dble(ndata))
-    fit_return = (/ loglik, chisq / dble(ndata - mfit), chisq, rms /)
+    call rv_publish_prior(a, rv_prior_flags, ma, loglik, covar)
+    fit_return = (/ loglik, rv_reduced_chi2(chisq, ndata, mfit), chisq, rms /)
 
     if(writeflag_best_par>0) then
         do j = 1, npl
@@ -2503,8 +3243,8 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
 
             bestpar_1(j, :, 1) = (/ a(i + 1), a(i + 2) / 8.64d4, a(i + 3), &
                     best_w, a(i + 5) * 180.d0 / PI, &
-                    dmod(a(i + 6) * 180.d0 / PI, 360.d0), &
-                    dmod(a(i + 7) * 180.d0 / PI, 360.d0), wdot(j), &
+                    merge(a(i + 6) * 180.d0 / PI, dmod(a(i + 6) * 180.d0 / PI, 360.d0), rv_constraints_active), &
+                    merge(a(i + 7) * 180.d0 / PI, dmod(a(i + 7) * 180.d0 / PI, 360.d0), rv_constraints_active), wdot(j), &
                     0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 0.d0 /)
             bestpar_1(j, :, 2) = (/ dsqrt(covar(i + 1, i + 1)), &
                     dsqrt(covar(i + 2, i + 2)) / 8.64d4, &
@@ -2532,8 +3272,12 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
                 a(7 * npl + ndset + 2), &
                 dsqrt(covar(7 * npl + ndset + 2, 7 * npl + ndset + 2)), &
                 dble(ndata), dble(mfit), rms, &
-                chisq / dble(ndata - mfit), t0, (j_mass(i + 1), i = 1, npl), &
+                rv_reduced_chi2(chisq, ndata, mfit), t0, (j_mass(i + 1), i = 1, npl), &
                 (ap(i) / 1.49597892d11, i = 1, npl) /)
+    endif
+
+    if (writeflag_best_par>0) then
+        call rv_bound_results(bestpar_1, bestpar_2, bestpar_3, bestpar_4, npl, ndset, 'lm_dyn')
     endif
 
     if(writeflag_fit>0) then
@@ -2559,148 +3303,80 @@ subroutine io_write_bf_ewcop_fin_dynlm (a, covar, t, ys, ndata, ts, &
     return
 end
 
-subroutine RVKEP_keplm (x, a, y, y_pl, dyda, ma, ts, hkl)
+subroutine RVKEP_keplm(x, a, y, y_pl, dyda, ma, ts, hkl)
+    use rv_optimizer_state, only: rv_stellar_mass, rv_constraints_active, rv_lower, rv_upper, rv_valid_orbits
     implicit none
-    real(8) :: PI, TWOPI
-    parameter (PI = 3.14159265358979d0)
-    parameter (TWOPI = 2.0d0 * PI)
-    integer :: npl, ndset, idset, ma, i, j, NDSMAX, ts
-    integer :: hkl, gr_flag
-    parameter (NDSMAX = 20)
-    integer :: idsmax(NDSMAX)
-    real(8) :: x, y, a(ma), dyda(ma), mass(10), ap(10), y_pl(10)
-    real(8) :: cosw, sinw, capm, cape, cose, sine, cosf
-    real(8) :: sinf, fac1, fac2, fac3
-    real(8) :: orbel_ehybrid, omega(10), capmm(10), ecc(10)
-    real(8) :: omegad(10)
-
+    integer :: ma, ts, hkl, npl, ndset, idsmax(20), idset, gr_flag
+    integer :: i, j, packed_size
+    real(8) :: x, a(ma), y, y_pl(10), dyda(ma), pi, step, yp, ym
+    real(8) :: packed(200), scratch(200), trial(200), parts(10)
+    real(8) :: mass(10), axes(10), upper_value, lower_value
     common /DSBLK/ npl, ndset, idsmax, idset, gr_flag
 
-    y = 0.d0
-
-    if (hkl.eq.0) then
-
+    ! LM holds jitter separately; the shared evaluator reserves its slots.
+    pi = acos(-1.d0)
+    if (.not.rv_constraints_active) then
         do i = 1, npl
-            j = 6 * (i - 1)
-
-            if (a(j + 2)<0.d0) then !if P<0, set P>0
-                a(j + 2) = abs(a(j + 2))
+            j = 6*(i-1)
+            a(j+2) = abs(a(j+2))
+            if (a(j+1)<0.d0) then
+                a(j+1) = abs(a(j+1))
+                if (hkl.eq.0) then
+                    a(j+4) = a(j+4)+pi
+                else
+                    a(j+3:j+4) = -a(j+3:j+4)
+                    a(j+5) = a(j+5)+pi
+                endif
             endif
-
-            if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
-                a(j + 4) = a(j + 4) + PI
-                a(j + 1) = abs(a(j + 1))
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
+            if (hkl.eq.0 .and. a(j+3)<0.d0) then
+                a(j+3) = abs(a(j+3))
+                a(j+4) = a(j+4)+pi
+                a(j+5) = a(j+5)-pi
             endif
-            if (a(j + 3)<0.d0) then !if e<0, set e>0 and w=w+PI, M0=M0-PI
-                a(j + 3) = abs(a(j + 3))
-                a(j + 4) = a(j + 4) + PI
-                if (a(j + 4)>2.d0 * PI) a(j + 4) = a(j + 4) - 2.d0 * PI
-                a(j + 5) = a(j + 5) - PI
-                if (a(j + 5)<0.d0) a(j + 5) = a(j + 5) + 2.d0 * PI
-            endif
-            if (a(j + 4)<0.d0) a(j + 4) = dmod(a(j + 4) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            !if (a(j+6)<0.d0) a(j+6) = dmod(a(j+6)+2.d0*PI, 2.d0*PI)
-
-            if (a(j + 4)>2.d0 * PI) a(j + 4) = dmod(a(j + 4), 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-            !if (a(j+6)>2.d0*PI) a(j+6) = dmod(a(j+6), 2.d0*PI)
-
-            ecc(i) = a(j + 3)
-            omega(i) = a(j + 4)
-            capmm(i) = a(j + 5)
-
-            if(gr_flag.ne.0) call MA_J_keplm (a, ma, npl, 1.0d0, &
-                    mass, ap, hkl, gr_flag)
-
-            omegad(i) = a(j + 6)
-        enddo
-    else
-        do i = 1, npl
-            j = 6 * (i - 1)
-            if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
-                a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
-                a(j + 3) = -1.d0 * a(j + 3)
-                a(j + 1) = abs(a(j + 1))
-            endif
-
-            ecc(i) = dsqrt(a(j + 3)**2 + a(j + 4)**2)
-            omega(i) = atan2(a(j + 3), a(j + 4))
-
-            if(omega(i)<0.d0)omega(i) = dmod(omega(i) + 2.d0 * PI, 2.d0 * PI)
-            if(omega(i)>0.d0)omega(i) = dmod(omega(i), 2.d0 * PI)
-            if (a(j + 5)<0.d0) a(j + 5) = dmod(a(j + 5) + 2.d0 * PI, 2.d0 * PI)
-            if (a(j + 5)>2.d0 * PI) a(j + 5) = dmod(a(j + 5), 2.d0 * PI)
-
-            capmm(i) = a(j + 5) - omega(i)
-            omegad(i) = a(j + 6)
-            
-            if(capmm(i)<0.d0)capmm(i) = dmod(capmm(i) + 2.d0 * PI, 2.d0 * PI)
-            if(capmm(i)>0.d0)capmm(i) = dmod(capmm(i), 2.d0 * PI)
+            if (hkl.eq.0) a(j+4) = modulo(a(j+4),2.d0*pi)
+            a(j+5) = modulo(a(j+5),2.d0*pi)
         enddo
     endif
-    if (hkl.eq.0) then
-        do j = 1, npl
+    packed = 0.d0
+    packed_size = 6*npl+2*ndset+2
+    packed(1:6*npl+ndset) = a(1:6*npl+ndset)
+    packed(packed_size-1:packed_size) = a(ma-1:ma)
+    call RVKEP_kepamo(x, packed, y, y_pl, scratch, packed_size, ts, hkl)
+    dyda = 0.d0
+    dyda(1:6*npl) = scratch(1:6*npl)
+    dyda(6*npl+ts) = 1.d0
+    dyda(ma-1:ma) = [x, x*x]
+    if (gr_flag.eq.0) return
 
-            i = 6 * (j - 1)
-            cosw = dcos(omega(j) + omegad(j) * x / 365.25d0)
-            sinw = dsin(omega(j) + omegad(j) * x / 365.25d0)
-            capm = TWOPI * x / a(2 + i) + capmm(j)
-            capm = dmod(capm, 2.d0 * PI)
-
-            cape = ORBEL_EHYBRID (ecc(j), capm)
-
-            cose = dcos(cape)
-            sine = dsin(cape)
-
-            cosf = (cose - ecc(j)) / (1.d0 - ecc(j) * cose)
-            sinf = (dsqrt(1.d0 - ecc(j)**2) * sine) / (1.d0 - ecc(j) * cose)
-
-            fac1 = cosw * cosf - sinw * sinf + ecc(j) * cosw
-
-            fac2 = (cosw * sinf + sinw * cosf) / (1.d0 - ecc(j) * cose)**2
-            fac3 = -a(1 + i) * dsqrt(1.d0 - ecc(j)**2) * fac2
-
-            y_pl(j) = a(1 + i) * fac1
-            y = y + a(1 + i) * fac1
-
-            dyda(1 + i) = fac1
-            dyda(2 + i) = -TWOPI * fac3 * x / a(2 + i)**2
-            ! Include the direct derivative of K * e * cos(w).
-            dyda(3 + i) = a(1 + i) * cosw - &
-                    a(1 + i) * sine * (2.d0 - ecc(j)**2 - ecc(j) * cose) * &
-                    fac2 / dsqrt(1.d0 - ecc(j)**2)
-            dyda(4 + i) = -a(1 + i) * (sinw * cosf + cosw * sinf + ecc(j) * sinw)
-            dyda(5 + i) = fac3
-            dyda(6 + i) = -a(1 + i) * (sinw * cosf + cosw * sinf&
-                    + ecc(j) * sinw) * x / 365.25d0
-                    
-        enddo
-    else
-        do j = 1, npl
-            i = 6 * (j - 1)
-            call rv_hkl_exact(x, a(i+1:i+6), y_pl(j), dyda(i+1:i+6))
-            y = y + y_pl(j)
-        enddo
-    endif
-
-    y = y + a(6 * npl + ts)
-    dyda(6 * npl + 1 : 6 * npl + ndset) = 0.d0
-    dyda(6 * npl + ts) = 1.d0
-
-    y = y + a(6 * npl + ndset + 1) * x + a(6 * npl + ndset + 2) * x**2
-
-    dyda(6 * npl + ndset + 1) = x
-    dyda(6 * npl + ndset + 2) = x**2
-
-!    do i = ts + 1, ndset
-!        dyda(6 * npl + i) = 0.d0
-!    enddo
-    return
-end
+    ! GR depends on P, e and the inferred mass: include that dependence in LM.
+    do i = 1, 6*npl
+        step = 1.d-5*max(abs(packed(i)),1.d0)
+        trial = packed
+        upper_value = packed(i)+step
+        lower_value = packed(i)-step
+        if (rv_constraints_active) then
+            upper_value = min(upper_value,rv_upper(i))
+            lower_value = max(lower_value,rv_lower(i))
+        endif
+        trial(i) = upper_value
+        if (.not.rv_valid_orbits(trial,packed_size)) upper_value = packed(i)
+        trial(i) = lower_value
+        if (.not.rv_valid_orbits(trial,packed_size)) lower_value = packed(i)
+        trial(i) = upper_value
+        call RVKEP_kepamo(x, trial, yp, parts, scratch, packed_size, ts, hkl)
+        trial(i) = lower_value
+        call RVKEP_kepamo(x, trial, ym, parts, scratch, packed_size, ts, hkl)
+        if (upper_value>lower_value) then
+            dyda(i) = (yp-ym)/(upper_value-lower_value)
+        else
+            dyda(i) = 0.d0
+        endif
+    enddo
+    call MA_J_keplm(a, ma, npl, rv_stellar_mass, mass, axes, hkl, gr_flag)
+end subroutine RVKEP_keplm
 
 subroutine RVKEP_dynamoplus (x, a, y, y_pl, dyda, ma, ts, k)
+    use rv_optimizer_state, only: rv_stellar_mass
     implicit none
     real(8) :: PI, TWOPI
     parameter (PI = 3.14159265358979d0)
@@ -2710,14 +3386,22 @@ subroutine RVKEP_dynamoplus (x, a, y, y_pl, dyda, ma, ts, k)
     integer :: idsmax(NDSMAX), gr_flag
     real(8) :: x, y, a(ma), dyda(ma), y_pl(npl)
     real(8) :: cosw, sinw, capm, cape, cose, sine, cosf, sinf, fac1, fac2, fac3
-    real(8) :: orbel_ehybrid
+    real(8) :: orbel_ehybrid, mass(10), axes(10), corr, omega
 
     common /DSBLK/ npl, ndset, idsmax, idset, gr_flag
 
+    if (gr_flag.ne.0 .and. k.gt.0) then
+        call MA_J_cop_fin(a, ma, k, rv_stellar_mass, mass, axes, 0)
+    endif
     do j = 1, k
         i = 7 * (j - 1)
-        cosw = dcos(a(4 + i))
-        sinw = dsin(a(4 + i))
+        omega = a(4+i)
+        if (gr_flag.ne.0) then
+            call gr_corr(axes(j), a(3+i), sum(mass(1:j+1)), corr)
+            omega = omega+corr*x
+        endif
+        cosw = cos(omega)
+        sinw = sin(omega)
 
         capm = TWOPI * x / (a(2 + i) * 86400.d0) + a(5 + i)
         capm = dmod(capm, 2.d0 * PI)
@@ -2797,6 +3481,8 @@ end
 
 subroutine RVKEP_dynamo (t, a, ymod, ymod_pl, ma, ndata, epsil, dt, hkl, &
         dynamical_planets, ts, coplar_inc)
+    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+    use rv_optimizer_state, only: rv_gr_dynamics, opt_covariance_active, opt_evals, budget_reached
     implicit none
     real(8) :: PI, TWOPI, eps, dt
     parameter (PI = 3.14159265358979d0, eps = 1.d-6)
@@ -2821,6 +3507,15 @@ subroutine RVKEP_dynamo (t, a, ymod, ymod_pl, ma, ndata, epsil, dt, hkl, &
 
     common /DSBLK/ npl, ndset, idsmax, idset, gr_flag
     common mstar, sini
+
+    if (opt_covariance_active) then
+        if (budget_reached()) then
+            ymod = ieee_value(0.d0, ieee_quiet_nan)
+            ymod_pl = ymod(1)
+            return
+        endif
+        opt_evals = opt_evals+1
+    endif
 
     do i = 1, ma
         a2(i) = a(i)
@@ -2871,6 +3566,7 @@ subroutine RVKEP_dynamo (t, a, ymod, ymod_pl, ma, ndata, epsil, dt, hkl, &
             if (a2(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
                 a2(j + 4) = -1.d0 * a2(j + 4) !which is h = -h, k = -k
                 a2(j + 3) = -1.d0 * a2(j + 3)
+                a2(j + 5) = a2(j + 5) + PI
                 a2(j + 1) = abs(a2(j + 1))
             endif
 
@@ -2930,8 +3626,10 @@ subroutine RVKEP_dynamo (t, a, ymod, ymod_pl, ma, ndata, epsil, dt, hkl, &
                     mass, xj, yj, zj, vxj, vyj, vzj, rpl, rhill, hkl)
             call coord_j2h(nbod, mass, xj, yj, zj, vxj, vyj, vzj, &
                     xh, yh, zh, vxh, vyh, vzh)
+            rv_gr_dynamics = gr_flag.ne.0
             call integrate_cop_fin(ymod, dyn_planets, t, nbod, ndata, mass, &
                     xh, yh, zh, vxh, vyh, vzh, epsil, dt)
+            rv_gr_dynamics = .false.
         endif
 
         ! Restore original period-sorted planet order after splitting subsets.
@@ -2965,14 +3663,8 @@ subroutine RVKEP_ewcop_fin(t, a, ymod, ymod_pl, dyda, ma, ndata, epsil, &
     integer :: idsmax(20), dynamical_planets(npl), ts(ndata), i, kind
     real(8) :: t(ndata), a(ma), ymod(ndata), ymod_pl(npl,ndata)
     real(8) :: dyda(ndata,200), epsil, deltat, step, trial(ma)
-    real(8) :: yp(ndata), ym(ndata), scratch(npl,ndata)
+    real(8) :: yp(ndata), ym(ndata), scratch(npl,ndata), upper_value, lower_value
     common /DSBLK/ npl, ndset, idsmax, idset, gr_flag
-
-    if (all(dynamical_planets.eq.1)) then
-        call RVKEP_ewcop_all(t, a, ymod, ymod_pl, dyda, ma, ndata, epsil, &
-                deltat, hkl, coplar_inc)
-        return
-    endif
 
     ! Dataset offsets and trends are added analytically by MRQCOF_dynlm.
     ts = 1
@@ -2992,14 +3684,26 @@ subroutine RVKEP_ewcop_fin(t, a, ymod, ymod_pl, dyda, ma, ndata, epsil, &
         end select
         step=step*rvopt(8)
         trial = a
-        trial(i) = a(i) + step
+        upper_value = a(i)+step
+        lower_value = a(i)-step
+        if (rv_constraints_active) then
+            upper_value = min(upper_value,rv_upper(i))
+            lower_value = max(lower_value,rv_lower(i))
+        endif
+        trial(i) = upper_value
+        if (.not.rv_valid_orbits(trial,ma)) upper_value = a(i)
+        trial(i) = lower_value
+        if (.not.rv_valid_orbits(trial,ma)) lower_value = a(i)
+        trial(i) = upper_value
         call RVKEP_dynamo(t, trial, yp, scratch, ma, ndata, epsil, deltat, &
                 hkl, dynamical_planets, ts, coplar_inc)
         trial = a
-        trial(i) = a(i) - step
+        trial(i) = lower_value
         call RVKEP_dynamo(t, trial, ym, scratch, ma, ndata, epsil, deltat, &
                 hkl, dynamical_planets, ts, coplar_inc)
-        dyda(:,i) = (yp-ym)/(2.d0*step)
+        if (upper_value>lower_value) then
+            dyda(:,i) = (yp-ym)/(upper_value-lower_value)
+        endif
     enddo
 end
 
@@ -3076,6 +3780,7 @@ subroutine RVKEP_ewcop_all (t, a, ymod, ymod_pl, dyda, ma, ndata, epsil, &
             if (a(j + 1)<0.d0) then !if K<0, set K>0 and w = w+PI
                 a(j + 4) = -1.d0 * a(j + 4) !which is h = -h, k = -k
                 a(j + 3) = -1.d0 * a(j + 3)
+                a(j + 5) = a(j + 5) + PI
                 a(j + 1) = abs(a(j + 1))
             endif
 
@@ -3226,7 +3931,7 @@ subroutine MA_J_keplm (a, ma, npl, m0, mass, ap, hkl, gr_flag)
         1010      continue
         if (i.eq.0) then
             mtotal = m0
-            mass(i + 2) = a(6 * i + 1) * (TWOPI / mm(i + 1) * (m0 + mpold(i + 1))**2 / &
+            mass(i + 2) = abs(a(6 * i + 1)) * (TWOPI / mm(i + 1) * (m0 + mpold(i + 1))**2 / &
                     (TWOPI * GMSUN))**THIRD * &
                     dsqrt(1.d0 - ecc**2)
         else
@@ -3234,7 +3939,7 @@ subroutine MA_J_keplm (a, ma, npl, m0, mass, ap, hkl, gr_flag)
             do j = 0, i - 1
                 mtotal = mtotal + mass(j + 2)
             enddo
-            mass(i + 2) = a(6 * i + 1) * (TWOPI / mm(i + 1) * (mtotal&
+            mass(i + 2) = abs(a(6 * i + 1)) * (TWOPI / mm(i + 1) * (mtotal&
                     + mpold(i + 1))**2 / (TWOPI * GMSUN))**THIRD * &
                     dsqrt(1.d0 - ecc**2)
         endif
@@ -3254,8 +3959,14 @@ subroutine MA_J_keplm (a, ma, npl, m0, mass, ap, hkl, gr_flag)
     if(gr_flag.ne.0) then
         do i = 1, npl
             j = 6 * (i - 1)
-            call gr_corr(ap(i), a(j + 3), mass(1), corr)
-            a(j + 6) = corr * 365.25
+            if (hkl.eq.0) then
+                ecc = a(j + 3)
+            else
+                ecc = sqrt(a(j + 3)**2 + a(j + 4)**2)
+            endif
+            ! Jacobi elements use the total enclosed gravitational mass.
+            call gr_corr(ap(i), ecc, sum(mass(1:i+1)), corr)
+            a(j + 6) = corr * 365.25d0 * 86400.d0
         enddo
     endif
     return
@@ -3589,6 +4300,9 @@ subroutine MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, &
         nca, chisq, funcs, alamda, loglik, jitt, hkl)
     use rv_optimizer_state
     implicit none
+    logical :: step_valid
+    integer :: rv_status
+    common /RVERROR/ rv_status
     integer ::  ma, nca, ndata, ia(ma), MMAX, NDSMAX 
     integer ::  ts(ndata)    
     real(8) :: alamda, chisq, a(ma), alpha(nca, nca), covar(nca, nca), &
@@ -3616,6 +4330,9 @@ subroutine MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, &
         enddo
     endif
 
+    if (.not.opt_active .and. alamda.ne.0.d0) return
+    if (alamda.ne.0.d0 .and. budget_reached()) return
+
     ! Alter linearized fitting matrix by augmenting diagonal elements.
     do j = 1, mfit
         do k = 1, mfit
@@ -3626,7 +4343,24 @@ subroutine MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, &
     enddo
 
     ! Matrix solution.
-    call GAUSSJ_dynamo (covar, mfit, nca, da, 1, 1)
+    if (alamda.eq.0.d0) then
+        call rv_covariance_prior(a, ia, ma, covar, mfit, nca)
+        call invert_lm_information(covar, mfit, nca, step_valid)
+        if (.not.step_valid) then
+            call unavailable_covariance(covar, ia, ma)
+            return
+        endif
+    elseif (rv_constraints_active) then
+        call rv_bounded_lm_step(covar, da, a, ia, ma, mfit, nca, step_valid)
+        if (.not.step_valid) then
+            alamda = 10.d0*alamda
+            chisq = ochisq
+            return
+        endif
+    else
+        call GAUSSJ_dynamo(covar, mfit, nca, da, 1, 1)
+    endif
+    if (rv_status.ne.0) return
 
     ! Evaluate covariance matrix once converged.
     if (alamda.eq.0.d0) then
@@ -3675,6 +4409,9 @@ subroutine MRQMIN_dynlm (x, ts, y, sig, ndata, a, ia, ma, covar, alpha, &
         dynamical_planets)
     use rv_optimizer_state
     implicit none
+    logical :: step_valid
+    integer :: rv_status
+    common /RVERROR/ rv_status
     integer ::  ma, nca, ndata, ia(ma), MMAX, NDSMAX, ts(ndata)
     parameter (MMAX = 200, NDSMAX = 20)
     integer ::  npl, ndset, idset, idsmax(NDSMAX), hkl, gr_flag
@@ -3709,6 +4446,9 @@ subroutine MRQMIN_dynlm (x, ts, y, sig, ndata, a, ia, ma, covar, alpha, &
 
         enddo
     endif
+    if (.not.opt_active .and. alamda.ne.0.d0) return
+    if (alamda.ne.0.d0 .and. budget_reached()) return
+
     ! Alter linearized fitting matrix by augmenting diagonal elements.
     do j = 1, mfit
         do k = 1, mfit
@@ -3719,7 +4459,24 @@ subroutine MRQMIN_dynlm (x, ts, y, sig, ndata, a, ia, ma, covar, alpha, &
     enddo
 
     ! Matrix solution.
-    call GAUSSJ_dynlm (covar, mfit, nca, da, 1, 1)
+    if (alamda.eq.0.d0) then
+        call rv_covariance_prior(a, ia, ma, covar, mfit, nca)
+        call invert_lm_information(covar, mfit, nca, step_valid)
+        if (.not.step_valid) then
+            call unavailable_covariance(covar, ia, ma)
+            return
+        endif
+    elseif (rv_constraints_active) then
+        call rv_bounded_lm_step(covar, da, a, ia, ma, mfit, nca, step_valid)
+        if (.not.step_valid) then
+            alamda = 10.d0*alamda
+            chisq = ochisq
+            return
+        endif
+    else
+        call GAUSSJ_dynlm(covar, mfit, nca, da, 1, 1)
+    endif
+    if (rv_status.ne.0) return
 
     ! Evaluate covariance matrix once converged.
     if (alamda.eq.0.d0) then
@@ -3769,6 +4526,8 @@ subroutine MRQCOF_dynamo (x, y, sig, ndata, a, ia, ma, ts, alpha, &
         beta, nalp, chisq, funcs, loglik, jitt, hkl)
     use rv_optimizer_state
     implicit none
+    real(8) :: penalty, prior_gradient(200), prior_curvature(200)
+    logical :: prior_valid
     integer ::  npl, ndset, idset, ma, nalp, ndata, ia(ma), NDSMAX, MMAX
     parameter (NDSMAX = 20, MMAX = 200)
     integer ::  idsmax(NDSMAX), ts(ndata), hkl, gr_flag
@@ -3785,7 +4544,7 @@ subroutine MRQCOF_dynamo (x, y, sig, ndata, a, ia, ma, ts, alpha, &
         chisq=huge(1.d0)/100.d0;loglik=-chisq
         alpha=0.d0;beta=0.d0;return
     endif
-    if(opt_active) opt_evals=opt_evals+1
+    if (opt_active .or. opt_covariance_active) opt_evals = opt_evals+1
     mfit = 0
     do j = 1, ma
         if (ia(j).ne.0) mfit = mfit + 1
@@ -3800,6 +4559,13 @@ subroutine MRQCOF_dynamo (x, y, sig, ndata, a, ia, ma, ts, alpha, &
     enddo
     chisq = 0.d0
     loglik = 0.d0
+
+    call rv_prior_terms(a, ma, penalty, prior_gradient, prior_curvature, prior_valid)
+    if (.not.prior_valid) then
+        chisq = huge(1.d0)/100.d0
+        loglik = -chisq
+        return
+    endif
 
     ! Loop over all data.
     idset = 1
@@ -3837,6 +4603,7 @@ subroutine MRQCOF_dynamo (x, y, sig, ndata, a, ia, ma, ts, alpha, &
             alpha(k, j) = alpha(j, k)
         enddo
     enddo
+    call rv_add_prior_matrix(a, ia, ma, chisq, alpha, beta, nalp)
     return
 end
 
@@ -3849,6 +4616,8 @@ subroutine MRQCOF_dynlm (x, ts, y, sig, ndata, a, ia, ma, alpha, beta, nalp, &
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use rv_optimizer_state
     implicit none
+    real(8) :: penalty, prior_gradient(200), prior_curvature(200)
+    logical :: prior_valid
     integer ::  npl, ndset, idset, ma, nalp, ndata, ia(ma), NDSMAX, MMAX
     parameter (NDSMAX = 20, MMAX = 200)
     integer ::  idsmax(NDSMAX), ts(ndata), hkl
@@ -3868,7 +4637,7 @@ subroutine MRQCOF_dynlm (x, ts, y, sig, ndata, a, ia, ma, alpha, beta, nalp, &
         chisq=huge(1.d0)/100.d0;loglik=-chisq
         alpha=0.d0;beta=0.d0;return
     endif
-    if(opt_active) opt_evals=opt_evals+1
+    if (opt_active .or. opt_covariance_active) opt_evals = opt_evals+1
     mfit = 0
     do j = 1, ma
         if (ia(j).ne.0) mfit = mfit + 1
@@ -3883,6 +4652,13 @@ subroutine MRQCOF_dynlm (x, ts, y, sig, ndata, a, ia, ma, alpha, beta, nalp, &
     enddo
     chisq = 0.d0
     loglik = 0.d0
+
+    call rv_prior_terms(a, ma, penalty, prior_gradient, prior_curvature, prior_valid)
+    if (.not.prior_valid) then
+        chisq = huge(1.d0)/100.d0
+        loglik = -chisq
+        return
+    endif
 
     ! Loop over all data.
     call FUNCS (x, a, ymod, ymod_pl, dyda, ma, ndata, epsil, deltat, hkl, coplar_inc, dynamical_planets, ia)
@@ -3941,188 +4717,98 @@ subroutine MRQCOF_dynlm (x, ts, y, sig, ndata, a, ia, ma, alpha, beta, nalp, &
         enddo
     enddo
     j = 0
+    call rv_add_prior_matrix(a, ia, ma, chisq, alpha, beta, nalp)
     return
 end
 
 ! GAUSSJ solves linear equation by Gauss-Jordan elimination.
 ! From Numerical Recipes.
-subroutine GAUSSJ_dynamo (a, n, np, b, m, mp)
+subroutine GAUSSJ_dynamo(a, n, np, b, m, mp)
     implicit none
-    integer ::  m, mp, n, np
-    real(8) :: a(np, np), b(np, mp)
-    integer ::  i, icol, irow, j, k, l, ll, kkk, &
-            indxc(n), indxr(n), ipiv(n)
-    real(8) :: big, dum, pivinv
+    integer :: n, np, m, mp
+    real(8) :: a(np,np), b(np,mp)
+    call rv_gaussj(a, n, np, b, m, mp)
+end subroutine GAUSSJ_dynamo
 
-    icol = 0
-    irow = 0
-
-    do j = 1, n
-        ipiv(j) = 0
-    enddo
-
-    ! Main loop over the columns to be reduced.
-    do i = 1, n
-        !Search for a pivot element.
-        big = 0.d0
-        do j = 1, n
-            if (ipiv(j).ne.1) then
-                do k = 1, n
-                    if (ipiv(k).eq.0) then
-                        if (dabs(a(j, k))>=big) then
-                            big = dabs(a(j, k))
-                            irow = j
-                            icol = k
-                        endif
-                    endif
-                enddo
-            endif
-        enddo
-        ipiv(icol) = ipiv(icol) + 1
-
-        !Interchange rows to put the pivot element on the diagonal.
-        if (irow.ne.icol) then
-            do l = 1, n
-                dum = a(irow, l)
-                a(irow, l) = a(icol, l)
-                a(icol, l) = dum
-            enddo
-        endif
-        indxr(i) = irow
-        indxc(i) = icol
-
-        !Divide pivot row by the pivot element.
-        pivinv = 1.d0 / a(icol, icol)
-        a(icol, icol) = 1.d0
-        do l = 1, n
-            a(icol, l) = a(icol, l) * pivinv
-        enddo
-        do l = 1, m
-            b(icol, l) = b(icol, l) * pivinv
-        enddo
-
-        !Reduce the rows, except for the pivot one.
-        do ll = 1, n
-            if (ll.ne.icol) then
-                dum = a(ll, icol)
-                a(ll, icol) = 0.d0
-                do l = 1, n
-                    a(ll, l) = a(ll, l) - a(icol, l) * dum
-                enddo
-                do l = 1, m
-                    b(ll, l) = b(ll, l) - b(icol, l) * dum
-                enddo
-            endif
-        enddo
-    enddo
-    ! Unscramble the solution in view of the column interchanges.
-    do l = n, 1, -1
-        if (indxr(l).ne.indxc(l)) then
-            do k = 1, n
-                dum = a(k, indxr(l))
-                a(k, indxr(l)) = a(k, indxc(l))
-                a(k, indxc(l)) = dum
-            enddo
-            do kkk = 1, m
-                dum = b(indxr(l), kkk)
-                b(indxr(l), kkk) = b(indxc(l), kkk)
-                b(indxc(l), kkk) = dum
-            enddo
-        endif
-    enddo
-    return
-end
-
-! GAUSSJ solves linear equation by Gauss-Jordan elimination.
-! From Numerical Recipes.
-subroutine GAUSSJ_dynlm (a, n, np, b, m, mp)
+subroutine GAUSSJ_dynlm(a, n, np, b, m, mp)
     implicit none
-    integer ::  m, mp, n, np
-    real(8) :: a(np, np), b(np, mp)
-    integer ::  i, icol, irow, j, k, l, ll, indxc(n), indxr(n), ipiv(n)
-    real(8) :: big, dum, pivinv
+    integer :: n, np, m, mp
+    real(8) :: a(np,np), b(np,mp)
+    call rv_gaussj(a, n, np, b, m, mp)
+end subroutine GAUSSJ_dynlm
 
-    icol = 0
-    irow = 0
+subroutine rv_gaussj(a, n, np, b, m, mp)
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
+    implicit none
+    integer :: n, np, m, mp, rv_status
+    integer :: i, j, k, row, column, pass, indxc(n), indxr(n), ipiv(n)
+    real(8) :: a(np,np), b(np,mp), biggest, pivot_inverse, swap, factor
+    common /RVERROR/ rv_status
 
-    do j = 1, n
-        ipiv(j) = 0
-    enddo
-    ! Main loop over the columns to be reduced.
-    do i = 1, n
-        !Search for a pivot element.
-        big = 0.d0
-        do j = 1, n
-            if (ipiv(j).ne.1) then
-                do k = 1, n
-                    if (ipiv(k).eq.0) then
-                        if (dabs(a(j, k))>=big) then
-                            big = dabs(a(j, k))
-                            irow = j
-                            icol = k
-                        endif
-                    endif
-                enddo
-            endif
+    ! Full pivoting must swap RHS rows with the matrix rows. Only matrix
+    ! columns are unscrambled at the end; the solved RHS is already ordered.
+    ipiv = 0
+    if (.not.all(ieee_is_finite(a(1:n,1:n)))) goto 900
+    if (.not.all(ieee_is_finite(b(1:n,1:m)))) goto 900
+    do pass = 1, n
+        biggest = 0.d0
+        row = 0
+        column = 0
+        do i = 1, n
+            if (ipiv(i).eq.1) cycle
+            do j = 1, n
+                if (ipiv(j).ne.0) cycle
+                if (abs(a(i,j))>biggest) then
+                    biggest = abs(a(i,j))
+                    row = i
+                    column = j
+                endif
+            enddo
         enddo
-        ipiv(icol) = ipiv(icol) + 1
-
-        !Interchange rows to put the pivot element on the diagonal.
-        if (irow.ne.icol) then
-            do l = 1, n
-                dum = a(irow, l)
-                a(irow, l) = a(icol, l)
-                a(icol, l) = dum
+        if (column.eq.0 .or. biggest<=tiny(1.d0)) goto 900
+        ipiv(column) = ipiv(column)+1
+        if (row.ne.column) then
+            do j = 1, n
+                swap = a(row,j)
+                a(row,j) = a(column,j)
+                a(column,j) = swap
             enddo
-            do l = 1, m
-                dum = b(irow, l)
-                b(irow, l) = b(icol, l)
-                b(icol, l) = dum
-            enddo
-        endif
-
-        indxr(i) = irow
-        indxc(i) = icol
-
-        if (a(icol, icol).ne.0.d0) then
-            !Divide pivot row by the pivot element.
-            pivinv = 1.d0 / a(icol, icol)
-
-            a(icol, icol) = 1.d0
-            do l = 1, n
-                a(icol, l) = a(icol, l) * pivinv
-            enddo
-            do l = 1, m
-                b(icol, l) = b(icol, l) * pivinv
+            do j = 1, m
+                swap = b(row,j)
+                b(row,j) = b(column,j)
+                b(column,j) = swap
             enddo
         endif
-
-        !Reduce the rows, except for the pivot one.
-        do ll = 1, n
-            if (ll.ne.icol) then
-                dum = a(ll, icol)
-                a(ll, icol) = 0.d0
-                do l = 1, n
-                    a(ll, l) = a(ll, l) - a(icol, l) * dum
-                enddo
-                do l = 1, m
-                    b(ll, l) = b(ll, l) - b(icol, l) * dum
-                enddo
-            endif
+        indxr(pass) = row
+        indxc(pass) = column
+        pivot_inverse = 1.d0/a(column,column)
+        a(column,column) = 1.d0
+        a(column,1:n) = a(column,1:n)*pivot_inverse
+        b(column,1:m) = b(column,1:m)*pivot_inverse
+        do i = 1, n
+            if (i.eq.column) cycle
+            factor = a(i,column)
+            a(i,column) = 0.d0
+            a(i,1:n) = a(i,1:n)-a(column,1:n)*factor
+            b(i,1:m) = b(i,1:m)-b(column,1:m)*factor
         enddo
     enddo
-    ! Unscramble the solution in view of the column interchanges.
-    do l = n, 1, -1
-        if (indxr(l).ne.indxc(l)) then
-            do k = 1, n
-                dum = a(k, indxr(l))
-                a(k, indxr(l)) = a(k, indxc(l))
-                a(k, indxc(l)) = dum
-            enddo
-        endif
+    do pass = n, 1, -1
+        if (indxr(pass).eq.indxc(pass)) cycle
+        do k = 1, n
+            swap = a(k,indxr(pass))
+            a(k,indxr(pass)) = a(k,indxc(pass))
+            a(k,indxc(pass)) = swap
+        enddo
     enddo
+    if (.not.all(ieee_is_finite(a(1:n,1:n)))) goto 900
+    if (.not.all(ieee_is_finite(b(1:n,1:m)))) goto 900
     return
-end
+900 continue
+    rv_status = 7
+    a(1:n,1:n) = ieee_value(0.d0, ieee_quiet_nan)
+    b(1:n,1:m) = ieee_value(0.d0, ieee_quiet_nan)
+end subroutine rv_gaussj
 
 ! COVSRT expands in storage the covariance matrix covar, so as to take
 ! into account parameters that are being held fixed. (For the latter,
@@ -5317,6 +6003,7 @@ end
 ! Last revision: 2/24/94
 subroutine bs_int_pl(nbod, ntp, mass, j2rp2, j4rp4, x, h0, y, eps)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite, ieee_value, ieee_quiet_nan
+    use rv_optimizer_state, only: opt_active, opt_covariance_active, deadline_reached
     include 'rvmod.inc'
     include 'bs.inc'
 
@@ -5396,6 +6083,9 @@ subroutine bs_int_pl(nbod, ntp, mass, j2rp2, j4rp4, x, h0, y, eps)
             x = xa
 
             do i1 = 1, i1max
+                if (opt_active .or. opt_covariance_active) then
+                    if (deadline_reached()) goto 900
+                endif
                 x = x + hd
                 call bs_der_pl(nbod, mass, j2rp2, j4rp4, y, dy)
                 if (.not.all(ieee_is_finite(dy(1:n)))) goto 800
@@ -5496,6 +6186,7 @@ end
 ! Date:    5/17/93
 ! Last revision: 2/24/94
 subroutine bs_der_pl(nbod, mass, j2rp2, j4rp4, ybs, dy)
+    use rv_optimizer_state, only: rv_gr_dynamics
     include 'rvmod.inc'
     include 'bs.inc'
 
@@ -5508,7 +6199,9 @@ subroutine bs_der_pl(nbod, mass, j2rp2, j4rp4, ybs, dy)
     real(8) :: dy(6, (NTPMAX + NPLMAX))
 
     !...  Internals
-    integer ::  i
+    integer :: i, j
+    real(8) :: r(3), v(3), correction(3), gm, eta, radius, radial, speed2
+    real(8), parameter :: c2 = 299792458.d0**2
     real(8) :: xb(NPLMAX), yb(NPLMAX), zb(NPLMAX)
     real(8) :: vxb(NPLMAX), vyb(NPLMAX), vzb(NPLMAX)
     real(8) :: axb(NPLMAX), ayb(NPLMAX), azb(NPLMAX)
@@ -5525,6 +6218,28 @@ subroutine bs_der_pl(nbod, mass, j2rp2, j4rp4, ybs, dy)
     enddo
 
     call tu4_getaccb(nbod, mass, j2rp2, j4rp4, xb, yb, zb, axb, ayb, azb)
+    if (rv_gr_dynamics) then
+        ! Pairwise star-planet 1PN correction, in SI units. This retains
+        ! stellar reflex and leaves the other native Newtonian APIs unchanged.
+        do j = 2, nbod
+            r = ybs(1:3,j)-ybs(1:3,1)
+            v = ybs(4:6,j)-ybs(4:6,1)
+            gm = mass(1)+mass(j)
+            radius = sqrt(dot_product(r,r))
+            radial = dot_product(r,v)
+            speed2 = dot_product(v,v)
+            eta = mass(1)*mass(j)/gm**2
+            correction = gm/(c2*radius**3)* &
+                (((4.d0+2.d0*eta)*gm/radius-(1.d0+3.d0*eta)*speed2 &
+                +1.5d0*eta*(radial/radius)**2)*r+(4.d0-2.d0*eta)*radial*v)
+            axb(j) = axb(j)+mass(1)/gm*correction(1)
+            ayb(j) = ayb(j)+mass(1)/gm*correction(2)
+            azb(j) = azb(j)+mass(1)/gm*correction(3)
+            axb(1) = axb(1)-mass(j)/gm*correction(1)
+            ayb(1) = ayb(1)-mass(j)/gm*correction(2)
+            azb(1) = azb(1)-mass(j)/gm*correction(3)
+        enddo
+    endif
     !.... moves things intp dy array
     do i = 1, nbod
         dy(1, i) = ybs(4, i)
@@ -5620,6 +6335,8 @@ end subroutine rv_hkl_exact
 subroutine simplex_covariance(mode, ndata, x, y, sig, ts, a, ia, ma, mfit, &
         hkl, jit_flag, epsil, deltat, npl, planets, coplar_inc, covar)
     use, intrinsic :: ieee_arithmetic
+    use rv_optimizer_state, only: deadline_reached, budget_reached, rv_constraints_active, &
+        rv_lower, rv_upper, rv_prior_terms, rv_valid_orbits
     implicit none
     integer :: mode, ndata, ma, mfit, hkl, jit_flag, npl, coplar_inc
     integer :: ts(ndata), ia(200), planets(npl), slots(mfit)
@@ -5643,6 +6360,13 @@ subroutine simplex_covariance(mode, ndata, x, y, sig, ts, a, ia, ma, mfit, &
     do i = 1, mfit
         covar(slots(i),slots(i)) = nan
     enddo
+    if (deadline_reached() .or. budget_reached()) return
+    if (rv_constraints_active) then
+        do i = 1, mfit
+            if (min(a(slots(i))-rv_lower(slots(i)),rv_upper(slots(i))-a(slots(i))) &
+                    <=1.d-8*max(1.d0,abs(a(slots(i))))) return
+        enddo
+    endif
     if (mode.eq.1) then
         call dynamical_information()
     else
@@ -5650,9 +6374,14 @@ subroutine simplex_covariance(mode, ndata, x, y, sig, ts, a, ia, ma, mfit, &
     call evaluate(q, f0)
     if (.not.ieee_is_finite(f0)) return
     do i = 1, mfit
+        if (deadline_reached() .or. budget_reached()) return
         step(i) = epsilon(1.d0)**0.25d0 * max(abs(base(i)), 1.d0)
         ! Grow small steps to resolve curvature above likelihood roundoff.
         do attempt = 1, 8
+            if (rv_constraints_active) then
+                step(i) = min(step(i),0.25d0*(a(slots(i))-rv_lower(slots(i))), &
+                    0.25d0*(rv_upper(slots(i))-a(slots(i))))
+            endif
             q = base
             q(i) = base(i) + step(i)
             call evaluate(q, fp)
@@ -5667,6 +6396,7 @@ subroutine simplex_covariance(mode, ndata, x, y, sig, ts, a, ia, ma, mfit, &
     enddo
     do i = 1, mfit
         do j = 1, i-1
+            if (deadline_reached() .or. budget_reached()) return
             q = base
             q(i) = base(i)+step(i)
             q(j) = base(j)+step(j)
@@ -5720,7 +6450,9 @@ contains
     subroutine dynamical_information()
         real(8) :: plus(ndata), minus(ndata), fine(ndata), coarse(ndata)
         real(8) :: jac(ndata,mfit), varjac(ndata,mfit), variance(ndata)
-        real(8) :: parameters(200), contributions(npl,ndata), delta, noise
+        real(8) :: parameters(200), contributions(npl,ndata), delta, noise, max_delta
+        real(8) :: penalty, gradient(200), curvature(200)
+        logical :: valid
         integer :: column, row, index, dataset, ndatasets, trial, jitter_index
         ndatasets = (ma-7*npl-2)/2
         jac = 0.d0
@@ -5732,6 +6464,10 @@ contains
             variance(row) = sig(row)**2 + a(jitter_index)**2
         enddo
         do column = 1, mfit
+            if (deadline_reached() .or. budget_reached()) then
+                hess = nan
+                return
+            endif
             index = slots(column)
             step(column) = epsilon(1.d0)**(1.d0/3.d0)*max(abs(base(column)),1.d0)
             if (index.gt.7*npl .and. index.le.7*npl+ndatasets) then
@@ -5749,30 +6485,51 @@ contains
                 jac(:,column) = (x/86400.d0)**2*step(column)
             else
                 delta = step(column)
+                max_delta = huge(1.d0)
+                if (rv_constraints_active) then
+                    max_delta = 0.25d0*min(a(index)-rv_lower(index),rv_upper(index)-a(index))
+                    delta = min(delta,max_delta)
+                endif
                 ! Check derivatives at two scales; enlarge steps when integration
                 ! noise dominates. No changes are made to the fitted parameters.
                 do trial = 1, 6
                     parameters = a
                     parameters(index) = a(index)+delta
+                    if (.not.rv_valid_orbits(parameters,ma)) then
+                        hess = nan
+                        return
+                    endif
                     call RVKEP_dynamo(x, parameters, plus, contributions, ma, &
                             ndata, epsil, deltat, hkl, planets, ts, coplar_inc)
                     parameters = a
                     parameters(index) = a(index)-delta
+                    if (.not.rv_valid_orbits(parameters,ma)) then
+                        hess = nan
+                        return
+                    endif
                     call RVKEP_dynamo(x, parameters, minus, contributions, ma, &
                             ndata, epsil, deltat, hkl, planets, ts, coplar_inc)
                     fine = (plus-minus)/(2.d0*delta)
                     parameters = a
                     parameters(index) = a(index)+2.d0*delta
+                    if (.not.rv_valid_orbits(parameters,ma)) then
+                        hess = nan
+                        return
+                    endif
                     call RVKEP_dynamo(x, parameters, plus, contributions, ma, &
                             ndata, epsil, deltat, hkl, planets, ts, coplar_inc)
                     parameters = a
                     parameters(index) = a(index)-2.d0*delta
+                    if (.not.rv_valid_orbits(parameters,ma)) then
+                        hess = nan
+                        return
+                    endif
                     call RVKEP_dynamo(x, parameters, minus, contributions, ma, &
                             ndata, epsil, deltat, hkl, planets, ts, coplar_inc)
                     coarse = (plus-minus)/(4.d0*delta)
                     noise = sqrt(sum((fine-coarse)**2/variance))
                     if (noise.le.0.01d0*max(sqrt(sum(coarse**2/variance)),1.d-10)) exit
-                    if (trial.lt.6) delta = 2.d0*delta
+                    if (trial.lt.6) delta = min(2.d0*delta,max_delta)
                 enddo
                 ! An unresolved derivative must not produce a spurious error.
                 if (.not.all(ieee_is_finite(coarse)) .or. &
@@ -5790,10 +6547,22 @@ contains
                         0.5d0*sum(varjac(:,row)*varjac(:,column)/variance**2)
             enddo
         enddo
+        call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
+        if (.not.valid) then
+            hess = nan
+            return
+        endif
+        do column = 1, mfit
+            hess(column,column) = hess(column,column)+curvature(slots(column))*step(column)**2
+        enddo
     end subroutine dynamical_information
 
     subroutine evaluate(parameters, result)
         real(8) :: parameters(mfit), result, scratch(200)
+        if (deadline_reached() .or. budget_reached()) then
+            result = nan
+            return
+        endif
         if (mode.eq.0) then
             call compute_abs_loglik_kep(ndata, x, y, parameters, scratch, &
                     ma, mfit, ts, sig, result, a, ia, hkl, jit_flag)

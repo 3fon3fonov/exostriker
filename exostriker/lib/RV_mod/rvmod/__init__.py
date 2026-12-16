@@ -381,8 +381,13 @@ class Rvfit:
                   ndset=None, ndata=None, nplanet=None,
                   rv_ofset=None, rv_jitt=None,
                   lin_trend_in=None, quad_trend_in=None,
-                  dyn_planets=None, coplar_inc=0, jit_flag=0, npl_pos=None, optimizer_options=None):
+                  dyn_planets=None, coplar_inc=0, jit_flag=0, npl_pos=None, optimizer_options=None,
+                  fit_constraints=None):
+        """Prepare RV arrays, optionally with a snapshot from session_constraints.
 
+        Bounds and normalized priors stay in GUI units and are permuted with
+        their planets. Omitting fit_constraints retains the direct legacy API.
+        """
         data_array = np.asarray(data_array, dtype=float)
         if data_array.ndim != 2 or data_array.shape[1] != 4 or len(data_array) == 0:
             raise ValueError("data_array must contain at least one row of (time, RV, error, dataset ID)")
@@ -481,6 +486,7 @@ class Rvfit:
         self.npl_pos = npl_pos
         self.jit_flag = jit_flag
         self.optimizer_options = optimizer_options
+        self.fit_constraints = fit_constraints
 
         # Concatenate some of the arguments to be in the right form for Fortran code
         files_param = np.concatenate([rv_ofset, rv_jitt], axis=1)
@@ -616,7 +622,8 @@ class Rvfit:
                 if not (path / expected).is_file():
                     raise RuntimeError(f"RV build did not produce {expected}")
         sources = [path / name for name in (
-            'rvmod_for.f95', 'joint_fit.f95', 'shared_nbody.f95', 'model_only.f95')]
+            'rvmod_for.f95', 'joint_fit.f95', 'shared_nbody.f95', 'model_only.f95',
+            'rvmod.inc', 'bs.inc', 'swift_loglik_Jakub.inc')]
         binary_time = (path / expected).stat().st_mtime
         if any(source.exists() and source.stat().st_mtime > binary_time for source in sources):
             self.f_compile(path=path, __version__=version)
@@ -637,9 +644,24 @@ class Rvfit:
             4: "Invalid model grid size (at least two points are required when enabled)",
             5: "Native dataset IDs must be integers in 1..ndset",
             6: "The RV parameter count exceeds the native workspace",
+            7: "The RV fit has a singular or non-finite LM matrix; check unconstrained parameters",
+            8: "Invalid RV bounds/prior settings or starting parameters outside their support",
         }
         if status:
             raise ValueError(messages.get(status, f"Native RV error {status}"))
+
+    def _native_fit_options(self, model, method):
+        """Pack session constraints after the wrapper's period permutation."""
+        options = {}
+        controls = getattr(self, 'optimizer_options', None)
+        if controls is not None:
+            options['optimizer_options'] = controls
+        constraints = getattr(self, 'fit_constraints', None)
+        if constraints is not None:
+            from rv_fit_constraints import pack_constraints
+            options.update(pack_constraints(
+                constraints, self.to_sort, self.ndset, int(self.arguments[18][5]), model, method))
+        return options
 
     # Run the amoeba code in Fortran
     # The options for mtype defines the type of run between Keplerian and N-body
@@ -647,18 +669,20 @@ class Rvfit:
         self.model_type = mtype
         # Invalidate the score before every attempt, including backend errors.
         self.loglik = -np.inf
+        self.log_prior = np.nan
+        self.log_posterior = -np.inf
         self.res = None
         self.res_dict.clear()
         self._require_capacity_backend()
         if mtype == "kep":
             try:
-                res = rvmod_for.kepfit_amoeba(*self.arguments, **({"optimizer_options": self.optimizer_options} if getattr(self, "optimizer_options", None) is not None else {}))
+                res = rvmod_for.kepfit_amoeba(*self.arguments, **self._native_fit_options(mtype, 'simplex'))
             except Exception as e:
                 print(repr(e))
                 return 0
         elif mtype == "dyn":
             try:
-                res = rvmod_for.dynfit_amoeba(*self.arguments, **({"optimizer_options": self.optimizer_options} if getattr(self, "optimizer_options", None) is not None else {}))
+                res = rvmod_for.dynfit_amoeba(*self.arguments, **self._native_fit_options(mtype, 'simplex'))
             except Exception as e:
                 print(repr(e))
                 return 0
@@ -674,18 +698,20 @@ class Rvfit:
         self.model_type = mtype
         # Invalidate the score before every attempt, including backend errors.
         self.loglik = -np.inf
+        self.log_prior = np.nan
+        self.log_posterior = -np.inf
         self.res = None
         self.res_dict.clear()
         self._require_capacity_backend()
         if mtype == "kep":
             try:
-                res = rvmod_for.kepfit_lm(*self.arguments, **({"optimizer_options": self.optimizer_options} if getattr(self, "optimizer_options", None) is not None else {}))
+                res = rvmod_for.kepfit_lm(*self.arguments, **self._native_fit_options(mtype, 'lm'))
             except Exception as e:
                 print(repr(e))
                 return 0
         elif mtype == "dyn":
             try:
-                res = rvmod_for.dynfit_lm(*self.arguments, **({"optimizer_options": self.optimizer_options} if getattr(self, "optimizer_options", None) is not None else {}))
+                res = rvmod_for.dynfit_lm(*self.arguments, **self._native_fit_options(mtype, 'lm'))
             except Exception as e:
                 print(repr(e))
                 return 0
@@ -700,12 +726,21 @@ class Rvfit:
             if not np.isfinite(res[1][0]):
                 raise ValueError("Native RV fit returned a non-finite likelihood")
             self.__create_dict(res)
+            state = getattr(rvmod_for, 'rv_optimizer_state', None)
+            if state is not None:
+                self.log_prior = float(state.rv_log_prior)
+                self.log_posterior = float(state.rv_log_posterior)
+                self.res_dict['log_prior'] = self.log_prior
+                self.res_dict['log_posterior'] = self.log_posterior
+                self.res.update(log_prior=self.log_prior, log_posterior=self.log_posterior)
             if auto_update:
                 self.__update_args(res)
         except Exception as exc:
             # Result conversion can fail after setting some fit attributes.
             # Never leave its partially published score available to callers.
             self.loglik = -np.inf
+            self.log_prior = np.nan
+            self.log_posterior = -np.inf
             self.res = None
             self.res_dict.clear()
             print(repr(exc))

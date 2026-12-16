@@ -12,7 +12,7 @@ def refresh_rv_plot(session, npoints, before, after):
     result publication may update parameters and statistics, so it runs on a
     copy. Posterior samplers are omitted: plotting never needs their samples.
     """
-    from magnetic_cycle import orbital_refresh, apply_rv_model
+    from magnetic_cycle import orbital_refresh, apply_rv_model, active as cycle_active
     from native_model_results import model_time_grid
 
     working = copy.copy(session)
@@ -53,6 +53,9 @@ def refresh_rv_plot(session, npoints, before, after):
                 mapping['fit'] = np.array(result.fit, copy=True)
     if getattr(session, 'doGP', False):
         session.gp_model_curve = dill.copy(working.gp_model_curve)
+    if cycle_active(working):
+        # Component curves must follow the same new grid as the total model.
+        session.magnetic_cycle_model_curve = np.array(working.magnetic_cycle_model_curve, copy=True)
     session.model_npoints = npoints
     session.model_min = before
     session.model_max = after

@@ -3,7 +3,7 @@ import numpy as np
 
 
 def initialize_walkers(center, bounds, nwalkers, scale, log_prob, labels=None,
-                       rng=None, max_attempts=10):
+                       rng=None, max_attempts=10, periodic=None):
     center = np.asarray(center, dtype=float)
     bounds = np.asarray(bounds, dtype=float)
     if center.ndim != 1 or not len(center) or bounds.shape != (len(center), 2):
@@ -21,6 +21,9 @@ def initialize_walkers(center, bounds, nwalkers, scale, log_prob, labels=None,
     width = np.maximum(scale, 32 * np.abs(np.spacing(center)))
     lower = np.maximum(center-width, np.nextafter(bounds[:, 0], bounds[:, 1]))
     upper = np.minimum(center+width, np.nextafter(bounds[:, 1], bounds[:, 0]))
+    periodic = np.zeros(len(center), bool) if periodic is None else np.asarray(periodic, bool)
+    lower[periodic] = center[periodic]-width[periodic]
+    upper[periodic] = center[periodic]+width[periodic]
     if np.any(lower >= upper):
         raise ValueError('MCMC bounds/spread leave no representable interval for walkers')
     rng = np.random if rng is None else rng
@@ -29,6 +32,8 @@ def initialize_walkers(center, bounds, nwalkers, scale, log_prob, labels=None,
     for _ in range(max_attempts):
         missing = np.flatnonzero(~np.isfinite(probabilities))
         positions[missing] = rng.uniform(lower, upper, size=(len(missing), len(center)))
+        positions[np.ix_(missing, periodic)] = bounds[periodic, 0] + (
+            positions[np.ix_(missing, periodic)]-bounds[periodic, 0]) % 360.
         probabilities[missing] = log_prob(positions[missing])
         if np.isfinite(probabilities).all():
             return positions, probabilities

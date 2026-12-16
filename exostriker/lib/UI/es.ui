@@ -14090,8 +14090,11 @@
                     </item>
                     <item row="2" column="5">
                      <widget class="QCheckBox" name="use_tra_GP_sho_kernel_Q_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -14100,8 +14103,11 @@
                     </item>
                     <item row="3" column="5">
                      <widget class="QCheckBox" name="use_tra_GP_sho_kernel_omega_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -14290,8 +14296,11 @@
                     </item>
                     <item row="4" column="6">
                      <widget class="QCheckBox" name="use_tra_GP_double_sho_kernel_dQ_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -14360,8 +14369,11 @@
                     </item>
                     <item row="3" column="6">
                      <widget class="QCheckBox" name="use_tra_GP_double_sho_kernel_Q0_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -14414,8 +14426,11 @@
                     </item>
                     <item row="2" column="6">
                      <widget class="QCheckBox" name="use_tra_GP_double_sho_kernel_P_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -15182,8 +15197,11 @@
                     </item>
                     <item row="2" column="6">
                      <widget class="QCheckBox" name="use_tra_GP_rot_kernel_time_sc_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -15192,8 +15210,11 @@
                     </item>
                     <item row="3" column="6">
                      <widget class="QCheckBox" name="use_tra_GP_rot_kernel_Per_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>
@@ -15202,8 +15223,11 @@
                     </item>
                     <item row="4" column="6">
                      <widget class="QCheckBox" name="use_tra_GP_rot_kernel_fact_link_to_RV">
+                      <property name="toolTip">
+                       <string>Enforce the same parameter value for the transit and RV GP when both use this kernel.</string>
+                      </property>
                       <property name="text">
-                       <string/>
+                       <string>Link to RV GP</string>
                       </property>
                       <attribute name="buttonGroup">
                        <string notr="true">buttonGroup_link_tra_GP_to_RV_GP</string>

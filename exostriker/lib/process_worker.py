@@ -9,7 +9,6 @@ import tempfile
 import threading
 import traceback
 
-import dill
 import job_serialization
 import psutil
 from PyQt6 import QtCore
@@ -233,7 +232,7 @@ class ProcessWorker(QtCore.QRunnable):
                                     break
                                 if response.exists():
                                     with response.open('rb') as stream:
-                                        status, payload = dill.load(stream)
+                                        status, payload = job_serialization.load(stream)
                                     if self.stop_event.is_set():
                                         status, payload = 'cancelled', None
                                     break

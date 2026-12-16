@@ -260,23 +260,15 @@ def get_RV_gps_model(obj,  kernel_id=-1, get_lnl=False):
 
             
         obj.fit_results.chi2 = gp_rv_chi
-        obj.fit_results.reduced_chi2 = gp_rv_chi /(len(o_c_kep) - len(obj.par_for_mcmc))
+        # Recompute from the prepared free-parameter count on every refresh.
+        # Subtracting GP parameters from the stored dof counts them repeatedly.
+        dof = len(o_c_kep) - len(obj.par_for_mcmc)
+        obj.fit_results.stat.dof = dof
+        obj.fit_results.reduced_chi2 = gp_rv_chi / dof if dof > 0 else np.nan
 
         obj.fit_results.rms = np.sqrt(np.average(o_c_kep**2))
         obj.fit_results.wrms =  np.sqrt(np.average(o_c_kep**2, weights=1/obj.fit_results.rv_err**2))
 
-        if obj.gp_kernel == 'RotKernel':
-            N_gp_pars_used = len([i for i in range(4) if obj.GP_rot_use[i] == True])
-        elif obj.gp_kernel == 'SHOKernel':
-            N_gp_pars_used = len([i for i in range(3) if obj.GP_sho_use[i] == True])
-        elif obj.gp_kernel == 'Matern32':
-            N_gp_pars_used = len([i for i in range(2) if obj.GP_mat_use[i] == True])    
-        elif obj.gp_kernel == 'RealTerm':
-            N_gp_pars_used = len([i for i in range(2) if obj.GP_drw_use[i] == True])            
-        elif obj.gp_kernel == 'dSHOKernel':
-            N_gp_pars_used = len([i for i in range(5) if obj.GP_double_sho_use[i] == True])
-
-        obj.fit_results.stat.dof = obj.fit_results.stat.dof - N_gp_pars_used
         obj.loglik = gp_rv_loglik
 
     return
@@ -312,7 +304,7 @@ def initiate_tansit_gps(obj,  kernel_id=-1):
         tra_kernel =GP_kernels.double_SHOTerm(
                 sigma_dSHO=obj.tra_GP_double_sho_params[0],
                 period_dSHO=obj.tra_GP_double_sho_params[1],
-                Q0_dSHO=obj.GP_double_sho_params[2],
+                Q0_dSHO=obj.tra_GP_double_sho_params[2],
                 dQ_dSHO=obj.tra_GP_double_sho_params[3], 
                 f_dSHO=obj.tra_GP_double_sho_params[4])
 
@@ -1422,10 +1414,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
         flux_o_c_ = np.array(flux_) - np.array(flux_model_)
 
-        ###### TBD, GP for each transit dataset #####
-          
-        #tra_gp_model.append(flux_model_)
-
+        # Accumulate all selected observations before conditioning the shared GP.
         flux_model.append(flux_model_)
         flux.append(flux_)
         flux_err.append(flux_err_)
@@ -1434,32 +1423,12 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
         flux_o_c.append(flux_o_c_)
         use_gp_model.append(tr_files[j][9])
 
-        if rtg[3] == True and return_model == True and tr_files[j][9]:
+        if rtg[3]:
+            # Fill selected datasets after conditioning on all GP observations.
+            # Unselected datasets have no GP contribution to subtract in plots.
+            flux_o_c_gp.append(flux_o_c_)
+            tra_gp_model.append(np.zeros_like(flux_o_c_))
 
-
-            param_vect = []
-
-            if opt["tra_GP_kernel"] == "dSHOKernel":
-                for k in range(len(tra_gps.get_parameter_vector())-1):
-                    param_vect.append(par[len(vel_files)*2  +7*npl  + rv_gp_npar  + 3*npl + N_transit_files*2 + 2 + k])
-
-                tra_gps = init_dSHOKernel(param_vect)
-
-            else:
-
-                for k in range(len(tra_gps.get_parameter_vector())):
-                    param_vect.append(np.log(par[len(vel_files)*2  +7*npl  + rv_gp_npar  + 3*npl + N_transit_files*2 + 2 + k]))
-                tra_gps.set_parameter_vector(np.array(param_vect))
-  
-
-            gp_order = compute_sorted(tra_gps, t_, flux_err_)
-            flux_model_gp = predict_original(tra_gps, flux_o_c_, gp_order, t_)
-            flux_o_c_gp_  = flux_o_c_  - flux_model_gp  
- 
-            flux_o_c_gp.append(flux_o_c_gp_)
-            tra_gp_model.append(flux_model_gp)
-            
-            
         elif tr_files[j][10] == True:            
 
             flux_o_c_gp.append(flux_o_c_)
@@ -1537,7 +1506,18 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
             tra_gp_model_all = np.array(flux_model_all, copy=True)
             flux_o_c_gp_all = np.array(flux_o_c_all, copy=True)
             tra_gp_model_all[gp_mask] = flux_model_all_gp + flux_model_all_
-            flux_o_c_gp_all[gp_mask] = flux_o_c_gp_all_gp        
+            flux_o_c_gp_all[gp_mask] = flux_o_c_gp_all_gp
+
+            # The per-dataset plots must use the same posterior as all_data.
+            gp_cursor = 0
+            for dataset, uses_gp in enumerate(use_gp_model):
+                if uses_gp != True:
+                    continue
+                sample_count = len(t[dataset])
+                gp_slice = slice(gp_cursor, gp_cursor + sample_count)
+                tra_gp_model[dataset] = flux_model_all_gp[gp_slice]
+                flux_o_c_gp[dataset] = flux_o_c_gp_all_gp[gp_slice]
+                gp_cursor += sample_count
             
       
 
@@ -1784,13 +1764,21 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
 
     if (rtg[1]):
         outputfiles = [1,1,0]
-        rv_gp_npar = len(gps.get_parameter_vector())
+        # Fixed Matérn eps occupies a session entry but is not in celerite's
+        # parameter vector. Offsets into par must include that stored entry.
+        if opt['RV_GP_kernel'] == 'Matern32':
+            rv_gp_npar = 3
+        else:
+            rv_gp_npar = len(gps.get_parameter_vector())
     else:
         rv_gp_npar = 0
 
     if (rtg[3]):
         outputfiles = [1,1,0]
-        tra_gp_npar = len(tra_gps.get_parameter_vector())
+        if opt['tra_GP_kernel'] == 'Matern32':
+            tra_gp_npar = 3
+        else:
+            tra_gp_npar = len(tra_gps.get_parameter_vector())
     else:
         tra_gp_npar = 0
 
@@ -1947,11 +1935,14 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
             gp_rv_loglik = 0
 
             param_vect = []
+            # Saved links refer to corresponding parameters of the same kernel.
+            compatible_transit_gp = (rtg[3]
+                                     and opt['RV_GP_kernel'] == opt['tra_GP_kernel'])
 
             if opt["RV_GP_kernel"] == "dSHOKernel":
                # print(len(gps.get_parameter_vector()))
                 for j in range(len(gps.get_parameter_vector())-1):
-                    if opt["link_RV_GP"][j]==True and rtg[3] == True:
+                    if opt["link_RV_GP"][j] and compatible_transit_gp:
                         param_vect.append(par[len(vel_files)*2  +7*npl  + rv_gp_npar  + 3*npl + N_transit_files*2 + 2 + j])
                     else:
                         param_vect.append(par[len(vel_files)*2  +7*npl +2 +j])
@@ -1961,7 +1952,7 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
             else:
 
                 for j in range(len(gps.get_parameter_vector())):
-                    if opt["link_RV_GP"][j]==True and rtg[3] == True:
+                    if opt["link_RV_GP"][j] and compatible_transit_gp:
                         param_vect.append(np.log(par[len(vel_files)*2  +7*npl  + rv_gp_npar  + 3*npl + N_transit_files*2 + 2 + j]))
                     else:
                         param_vect.append(np.log(par[len(vel_files)*2  +7*npl +2 +j]))
@@ -2359,7 +2350,7 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
     obj.prepare_for_mcmc(rtg = rtg)
     pp = obj.par_for_mcmc
     ee = obj.e_for_mcmc 
-    bb = np.array(obj.b_for_mcmc)
+    bb = np.array(obj.b_for_mcmc, dtype=float)
     pr_nr = np.array(obj.nr_pr_for_mcmc)
     jeff_nr = np.array(obj.jeff_pr_for_mcmc)
 
@@ -2379,6 +2370,15 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
 
     from mix_priors import prior_bundle
     priors = prior_bundle(obj)
+    from angular_priors import full_circle, wrap_parameters
+    periodic = full_circle(bb, getattr(obj, 'angular_pr_for_mcmc', np.zeros(len(pp), bool)))
+    periodic &= ~np.asarray(priors[1][:, 2], bool)
+    solver_bounds = bb.copy()
+    solver_bounds[periodic] = [-np.inf, np.inf]
+
+    def nll(point, *arguments):
+        canonical = wrap_parameters(point, bb, periodic)
+        return -lnprob_new(canonical, *arguments)
     
 #    re = Rvfit()
     opt = {"eps":obj.dyn_model_accuracy*1e-13,
@@ -2436,7 +2436,10 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
     if (rtg[1]):
         initiate_RV_gps(obj, kernel_id=kernel_id)
         gps = obj.gps
-        rv_gp_npar = len(gps.get_parameter_vector())
+        if obj.gp_kernel == 'Matern32':
+            rv_gp_npar = 3
+        else:
+            rv_gp_npar = len(gps.get_parameter_vector())
     else:
         rv_gp_npar = 0
 
@@ -2444,7 +2447,10 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
     if (rtg[3]) and N_transit_files != 0:
         initiate_tansit_gps(obj)
         tra_gps = obj.tra_gps
-        tra_gp_npar = len(tra_gps.get_parameter_vector())
+        if obj.tra_gp_kernel == 'Matern32':
+            tra_gp_npar = 3
+        else:
+            tra_gp_npar = len(tra_gps.get_parameter_vector())
     else:
         tra_gp_npar = 0
 
@@ -2551,14 +2557,15 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
         #print('running %s %s %s'%(obj.SciPy_min_use_1, obj.SciPy_min_N_use_1, k))
         minimizer_start = time.perf_counter()
         result = op.minimize(nll,  pp, args=(mod, par,flags, npl,vel_files, tr_files, tr_model, tr_params,  epoch, stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt ),
-                             method=method1, bounds=scipy_minimizer_bounds(method1, bb),
+                             method=method1, bounds=scipy_minimizer_bounds(method1, solver_bounds),
                              options=scipy_stage_options(obj, method1, options1, pp, bb))
                             #  bounds=bb, tol=None, callback=None, options={'eps': 1e-08, 'scale': None, 'offset': None, 'mesg_num': None, 'maxCGit': -1, 'maxfun': None, 'eta': -1, 'stepmx': 0, 'accuracy': 0, 'minfev': 0, 'ftol': -1, 'xtol': -1, 'gtol': -1, 'rescale': -1, 'disp': True})
         if method1 == 'Nelder-Mead':
             result = repair_simplex_jitter_boundary(obj, result, nll,
                      (mod, par, flags, npl, vel_files, tr_files, tr_model, tr_params, epoch,
-                      stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt), bb,
+                      stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt), solver_bounds,
                      scipy_minimizer_options(method1, options1))
+        result.x = wrap_parameters(result.x, bb, periodic)
         if not report_scipy_result(obj, result, method1):
             return obj
         pp = result["x"]
@@ -2573,13 +2580,14 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
       #  print('running %s %s %s'%(obj.SciPy_min_use_2, obj.SciPy_min_N_use_2, k))
         minimizer_start = time.perf_counter()
         result = op.minimize(nll, pp, args=(mod,par,flags, npl,vel_files, tr_files, tr_model, tr_params, epoch, stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt ),
-                             method=method2, bounds=scipy_minimizer_bounds(method2, bb),
+                             method=method2, bounds=scipy_minimizer_bounds(method2, solver_bounds),
                              options=scipy_stage_options(obj, method2, options2, pp, bb))
         if method2 == 'Nelder-Mead':
             result = repair_simplex_jitter_boundary(obj, result, nll,
                      (mod, par, flags, npl, vel_files, tr_files, tr_model, tr_params, epoch,
-                      stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt), bb,
+                      stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt), solver_bounds,
                      scipy_minimizer_options(method2, options2))
+        result.x = wrap_parameters(result.x, bb, periodic)
         if not report_scipy_result(obj, result, method2):
             return obj
         pp = result["x"]
@@ -2594,7 +2602,7 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
                 epoch, stmass, bb, priors, gps, tra_gps, rtg, mix_fit, opt)
         print('Estimating SciPy parameter uncertainties from numerical curvature...', flush=True)
         uncertainty = numerical_uncertainties(
-            lambda point: nll(point, *args), pp, bb,
+            lambda point: nll(point, *args), pp, solver_bounds,
             scales=tnc_parameter_scales(obj, pp),
             converged=bool(obj.scipy_fit_diagnostics and obj.scipy_fit_diagnostics[-1]['success']),
             progress=True)
@@ -3265,8 +3273,12 @@ def lnprior(p,b,priors):
     for j in range(len(p)):
         if not np.isfinite(p[j]) or p[j] < b[j,0] or p[j] > b[j,1]:
             return -np.inf
-        if priors[0][j,2] == True:
-            loglik_lnpr = loglik_lnpr + normalprior(p[j],priors[0][j])
+        if priors[0][j,2]:
+            if priors[0][j,2] == 2:
+                from angular_priors import logpdf as wrapped_logpdf
+                loglik_lnpr += wrapped_logpdf(p[j], *priors[0][j,:2], *b[j])
+            else:
+                loglik_lnpr = loglik_lnpr + normalprior(p[j],priors[0][j])
         if priors[1][j,2] == True:
             loglik_lnpr = loglik_lnpr + jeffereys_prior(p[j],priors[1][j])
     if len(priors) > 2:
@@ -3405,7 +3417,7 @@ def run_nestsamp(obj, **kwargs):
     obj.prepare_for_mcmc(rtg = rtg)
     pp = obj.par_for_mcmc
     ee = obj.e_for_mcmc
-    bb = np.array(obj.b_for_mcmc)
+    bb = np.array(obj.b_for_mcmc, dtype=float)
     pr_nr = np.array(obj.nr_pr_for_mcmc)
     jeff_nr = np.array(obj.jeff_pr_for_mcmc)
 
@@ -3507,7 +3519,10 @@ def run_nestsamp(obj, **kwargs):
             if len(priors) > 2 and priors[2][j, 0]:
                 from mix_priors import transform as transform_mix_prior
                 u_trans[j] = transform_mix_prior(p[j], priors[2][j])
-            elif priors[0][j,2] == True:
+            elif priors[0][j,2] == 2:
+                from angular_priors import transform as wrapped_transform
+                u_trans[j] = wrapped_transform(p[j], *priors[0][j,:2], *bb[j])
+            elif priors[0][j,2]:
                # u_trans[j] = trans_norm(p[j],priors[0][j,0],priors[0][j,1])
                 u_trans[j] = truncated_trans_norm(p[j],priors[0][j,0],priors[0][j,1],bb[j][0],bb[j][1])                
                 
@@ -3808,7 +3823,7 @@ def run_nestsamp(obj, **kwargs):
 
 
     obj.nest_stat["mean"], obj.nest_stat["median"] = posterior_summary(
-        obj.ns_sampler.samples, obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl)
+        obj.ns_sampler.samples, obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl, bounds=bb)
     #  The maximum-likelihood solution is taken from the FULL nested run, not
     #  from the resampled posterior:  the highest-lnL point occupies a tiny
     #  prior volume, so it carries almost no importance weight and is usually
@@ -3842,7 +3857,7 @@ def run_nestsamp(obj, **kwargs):
 
     if obj.nest_mad == False:
         new_par_errors = posterior_errors(obj.ns_sampler.samples, obj.par_for_mcmc, level,
-                                          obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl)
+                                          obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl, bounds=bb)
     else:
         new_par_errors = [[float(obj.nest_stat["MAD"][i]),float(obj.nest_stat["MAD"][i])] for i in range(len(obj.par_for_mcmc))]
 
@@ -3999,7 +4014,7 @@ def run_mcmc(obj, **kwargs):
     nwalkers = sampling_count(obj, 'mcmc', ndim)
     validate_sampling_count(nwalkers, ndim, 'mcmc')
     ee = obj.e_for_mcmc 
-    bb = np.array(obj.b_for_mcmc)
+    bb = np.array(obj.b_for_mcmc, dtype=float)
 
     pr_nr = np.array(obj.nr_pr_for_mcmc)
     jeff_nr = np.array(obj.jeff_pr_for_mcmc)
@@ -4124,9 +4139,12 @@ def run_mcmc(obj, **kwargs):
     #sampler = CustomSampler(nwalkers, ndim, lnprob_new, args=(mod, par, flags, npl, vel_files, tr_files,  tr_model, tr_params, epoch, stmass, bb, priors, gps, tra_gps, rtg, mix_fit,opt), threads = threads)
 
     try:
+        from angular_priors import full_circle
+        periodic = full_circle(bb, obj.angular_pr_for_mcmc)
+        periodic &= ~np.asarray(priors[1][:, 2], bool)
         coords, log_prob = initialize_walkers(
             pp, bb, nwalkers, obj.gaussian_ball,
-            lambda points: sampler.compute_log_prob(points)[0], labels=ee)
+            lambda points: sampler.compute_log_prob(points)[0], labels=ee, periodic=periodic)
         pos = emcee.State(coords, log_prob=log_prob)
     except Exception:
         pool.close()
@@ -4192,7 +4210,7 @@ def run_mcmc(obj, **kwargs):
    # start_time = time.perf_counter()
 
     obj.mcmc_stat["mean"], obj.mcmc_stat["median"] = posterior_summary(
-        sampler.samples, obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl)
+        sampler.samples, obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl, bounds=bb)
     #samp_maxlnl, maxlnl = get_best_lnl_of_samples(samples.samples,ln, len(pp))
     #obj.mcmc_stat["best"] = samp_maxlnl
     #obj.nest_stat["mode"] = get_mode_of_samples(obj.ns_sampler.samples,len(pp))
@@ -4228,7 +4246,7 @@ def run_mcmc(obj, **kwargs):
 
     if obj.mcmc_mad == False:
         new_par_errors = posterior_errors(sampler.samples, obj.par_for_mcmc, level,
-                                          obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl)
+                                          obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl, bounds=bb)
     else:
         new_par_errors = [[float(obj.mcmc_stat["MAD"][i]),float(obj.mcmc_stat["MAD"][i])] for i in range(len(obj.par_for_mcmc))]
 
@@ -4903,7 +4921,8 @@ class signal_fit(object):
         self.omega_dot_err   = {k: np.array([0.0,0.0]) for k in range(9)}
         self.omega_dot_use   = {k: False for k in range(9)}
         self.omega_dot_str   = {k: r'$\omega_%s dot$ [deg/yr]'%k for k in range(9)}
-        self.omega_dot_bounds  = {k: np.array([0.0,10000.0] )for k in range(9)}
+        # Signed apsidal rates use the same default bounds as Qt Designer.
+        self.omega_dot_bounds = {k: np.array([-90.0, 90.0]) for k in range(9)}
         self.omega_dot_norm_pr = {k: np.array([0.0,50.0, False] )for k in range(9)}
         self.omega_dot_jeff_pr = {k: np.array([0.0,360.0, False] )for k in range(9)}
 
@@ -7057,13 +7076,15 @@ class signal_fit(object):
                 return 1 if return_flag else None
         from stellar_parameters import fitted_stellar
         if fitted_stellar(self):
-            from native_model_results import rv_only_model
-            if rv_only_model(self) and not self.type_fit.get('AST', False):
-                return self.fitting(minimize_fortran=False, return_flag=return_flag,
-                                    **{k: v for k, v in options.items() if k != 'minimize_fortran'})
-            self.fit_native()
-            self.flag = 1
-            return 1 if return_flag else None
+            from native_joint_fit import unsupported_reason
+            reason = unsupported_reason(self)
+            if reason is None:
+                self.fit_native()
+                self.flag = 1
+                return 1 if return_flag else None
+            print(f'Native stellar fit does not support {reason}; using SciPy.', flush=True)
+            return self.fitting(minimize_fortran=False, return_flag=return_flag,
+                                **{k: v for k, v in options.items() if k != 'minimize_fortran'})
         if getattr(self, 'mass_parameterization', False):
             from native_model_results import rv_only_model
             if rv_only_model(self) and not self.type_fit.get('AST', False):
@@ -7076,18 +7097,14 @@ class signal_fit(object):
                 return 1 if return_flag else None
             return self.fitting(minimize_fortran=False, return_flag=return_flag, **{k: v for k, v in options.items() if k != 'minimize_fortran'})
 
+        types = self.type_fit
+        rv_only = types.get('RV', False) and not any(
+            types.get(name, False) for name in ('Transit', 'TTV', 'AST')
+        )
         from native_joint_fit import has_enabled_priors
-        if has_enabled_priors(self):
-            types = self.type_fit
-            rv_only = types.get('RV', False) and not any(
-                types.get(name, False) for name in ('Transit', 'TTV', 'AST')
-            )
-            if rv_only:
-                run_SciPyOp(self)
-                self.flag = 0 if self.bound_error else 1
-            else:
-                self.fit_native()
-                self.flag = 1
+        if not rv_only and has_enabled_priors(self):
+            self.fit_native()
+            self.flag = 1
             return self.flag if return_flag else None
         options = dict(options)
         options.pop('minimize_loglik', None)
@@ -7134,7 +7151,11 @@ class signal_fit(object):
         from mass_parameterization import sync_amplitudes
         sync_amplitudes(self)
         from mix_priors import enabled as mix_priors_enabled
-        if mix_priors_enabled(self) and not getattr(self, '_magnetic_cycle_orbital_refresh', False):
+        from stellar_parameters import fitted_stellar
+        requires_joint_prior = any(self.type_fit.get(name, False) for name in ('Transit', 'TTV', 'AST'))
+        requires_joint_prior = requires_joint_prior or fitted_stellar(self) or getattr(self, 'mass_parameterization', False)
+        if (mix_priors_enabled(self) and (not minimize_fortran or doGP or requires_joint_prior)
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
             run_SciPyOp(self, kernel_id=kernel_id, evaluate_only=amoeba_starts == 0)
             self.flag = 0 if self.bound_error else 1
             return self.flag if return_flag else None
@@ -7154,13 +7175,19 @@ class signal_fit(object):
         from native_model_results import rv_only_model
         if (rv_only_model(self) and not self.type_fit.get('AST', False)
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)
-                and (fitted_stellar(self) or getattr(self, 'mass_parameterization', False))):
+                and getattr(self, 'mass_parameterization', False)
+                and not fitted_stellar(self)):
             minimize_fortran = False
         if (minimize_fortran and fitted_stellar(self)
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
-            self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
-            self.flag = 1
-            return 1 if return_flag else None
+            from native_joint_fit import unsupported_reason
+            reason = unsupported_reason(self)
+            if not doGP and reason is None:
+                self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
+                self.flag = 1
+                return 1 if return_flag else None
+            print(f'Native stellar fit does not support {reason or "Gaussian processes"}; using SciPy.', flush=True)
+            minimize_fortran = False
         if minimize_fortran and getattr(self, 'mass_parameterization', False) and amoeba_starts > 0:
             from native_joint_fit import unsupported_reason
             if unsupported_reason(self) is None:
@@ -7276,6 +7303,7 @@ class signal_fit(object):
             rvs_files = np.array([jd, rvs, sig, ids]).T
  
             from fortran_optimizer_options import option_vector
+            from rv_fit_constraints import session_constraints
             self.rvmod.init_args(rvs_files, array_npl, self.epoch, hkl,
                          get_RV=outputfiles[0], get_best_par=outputfiles[1],
                          get_fit_model=int(bool(outputfiles[2]) and not getattr(self, "_use_shared_plot_model", False)),
@@ -7287,7 +7315,8 @@ class signal_fit(object):
                          rv_gr_flag=int(self.gr_flag), stellar_mass=self.params.stellar_mass,
                          ndset=self.ndset, ndata=None, nplanet=None,
                          dyn_planets=dyn_planets,coplar_inc=int(self.copl_incl),jit_flag = int(self.jit_flag),
-                         optimizer_options=option_vector(self, 'simplex' if minimize_loglik else 'lm'))
+                         optimizer_options=option_vector(self, 'simplex' if minimize_loglik else 'lm'),
+                         fit_constraints=session_constraints(self))
 
         program = '%s/lib/fr/%s_%s' % (self.cwd, minimized_value, mod + ('+' if mixed_enabled else ''))
         if minimize_fortran == True and doGP ==False:
@@ -8077,6 +8106,8 @@ class signal_fit(object):
 
         from mix_priors import prepare as prepare_mix_priors
         prepare_mix_priors(self)
+        from angular_priors import prepare as prepare_angular_priors
+        prepare_angular_priors(self)
 
         preparingwarnings.print_warning_log()
         return

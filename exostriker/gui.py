@@ -1043,7 +1043,7 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
                 self.gp_drw_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
 
         elif fit.gp_kernel == 'dSHOKernel':
-            for i in range(len(self.gp_double_sho_errors_gui)-1):
+            for i in range(len(self.gp_double_sho_errors_gui)):
                 self.gp_double_sho_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
 
  
@@ -8631,115 +8631,16 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             self.do_tra_GP.setChecked(False)
  
         self.set_gui_RV_GP()
-        self.set_gui_tra_GP()            
+        self.set_gui_tra_GP()
+        from gp_link_controls import restore_links
+        restore_links(self, fit)
        
     def set_link_GP(self):
-        global fit       
-        
-        
-        if self.use_tra_GP_rot_kernel.isChecked():
-                
-            if self.use_tra_GP_rot_kernel_time_sc_link_to_RV.isChecked()  and self.use_GP_rot_kernel.isChecked():
-                self.use_GP_rot_kernel_time_sc.setChecked(False)
-                self.use_GP_rot_kernel_time_sc.setEnabled(False)
-                self.GP_rot_kernel_time_sc.setEnabled(False)
-            else:
-                self.use_GP_rot_kernel_time_sc.setChecked(True)
-                self.use_GP_rot_kernel_time_sc.setEnabled(True)
-                self.GP_rot_kernel_time_sc.setEnabled(True)                            
-                
-            if self.use_tra_GP_rot_kernel_Per_link_to_RV.isChecked()  and self.use_GP_rot_kernel.isChecked():
-                self.use_GP_rot_kernel_Per.setChecked(False)
-                self.use_GP_rot_kernel_Per.setEnabled(False)
-                self.GP_rot_kernel_Per.setEnabled(False)
-            else:
-                self.use_GP_rot_kernel_Per.setChecked(True)
-                self.use_GP_rot_kernel_Per.setEnabled(True)
-                self.GP_rot_kernel_Per.setEnabled(True)  
-                
-            if self.use_tra_GP_rot_kernel_fact_link_to_RV.isChecked()  and self.use_GP_rot_kernel.isChecked():
-                self.use_GP_rot_kernel_fact.setChecked(False)
-                self.use_GP_rot_kernel_fact.setEnabled(False)
-                self.GP_rot_kernel_fact.setEnabled(False)
-            else:
-                self.use_GP_rot_kernel_fact.setChecked(True)
-                self.use_GP_rot_kernel_fact.setEnabled(True)
-                self.GP_rot_kernel_fact.setEnabled(True)           
+        """Apply compatible GP links while retaining independent Fit choices."""
+        global fit
+        from gp_link_controls import update_links
+        update_links(self, fit)
 
-            fit.link_RV_GP = [False,
-                              self.use_tra_GP_rot_kernel_time_sc_link_to_RV.isChecked(),
-                              self.use_tra_GP_rot_kernel_Per_link_to_RV.isChecked(),
-                              self.use_tra_GP_rot_kernel_fact_link_to_RV.isChecked(),False,False]
-            
-        elif self.use_tra_GP_sho_kernel.isChecked():
-                
-            if self.use_tra_GP_sho_kernel_Q_link_to_RV.isChecked() and self.use_GP_sho_kernel.isChecked():
-                self.use_GP_sho_kernel_Q.setChecked(False)
-                self.use_GP_sho_kernel_Q.setEnabled(False)
-                self.GP_sho_kernel_Q.setEnabled(False)
-            else:
-                self.use_GP_sho_kernel_Q.setChecked(True)
-                self.use_GP_sho_kernel_Q.setEnabled(True)
-                self.GP_sho_kernel_Q.setEnabled(True)                            
-                
-            if self.use_tra_GP_sho_kernel_omega_link_to_RV.isChecked() and self.use_GP_sho_kernel.isChecked():
-                self.use_GP_sho_kernel_omega.setChecked(False)
-                self.use_GP_sho_kernel_omega.setEnabled(False)
-                self.GP_sho_kernel_omega.setEnabled(False)
-            else:
-                self.use_GP_sho_kernel_omega.setChecked(True)
-                self.use_GP_sho_kernel_omega.setEnabled(True)
-                self.GP_sho_kernel_omega.setEnabled(True)         
-
-            fit.link_RV_GP = [False,
-                              self.use_tra_GP_sho_kernel_Q_link_to_RV.isChecked(),
-                              self.use_tra_GP_sho_kernel_omega_link_to_RV.isChecked(),
-                              False,False,False]
-
-
-        elif self.use_tra_GP_double_sho_kernel.isChecked():
-                
-            if self.use_tra_GP_double_sho_kernel_P_link_to_RV.isChecked() and self.use_GP_double_sho_kernel.isChecked():
-                self.use_GP_double_sho_kernel_P.setChecked(False)
-                self.use_GP_double_sho_kernel_P.setEnabled(False)
-                self.GP_double_sho_kernel_P.setEnabled(False)
-            else:
-                self.use_GP_double_sho_kernel_P.setChecked(True)
-                self.use_GP_double_sho_kernel_P.setEnabled(True)
-                self.GP_double_sho_kernel_P.setEnabled(True)                            
-                
-            if self.use_tra_GP_double_sho_kernel_Q0_link_to_RV.isChecked() and self.use_GP_double_sho_kernel.isChecked():
-                self.use_GP_double_sho_kernel_Q0.setChecked(False)
-                self.use_GP_double_sho_kernel_Q0.setEnabled(False)
-                self.GP_double_sho_kernel_Q0.setEnabled(False)
-            else:
-                self.use_GP_double_sho_kernel_Q0.setChecked(True)
-                self.use_GP_double_sho_kernel_Q0.setEnabled(True)
-                self.GP_double_sho_kernel_Q0.setEnabled(True)          
-
-            if self.use_tra_GP_double_sho_kernel_dQ_link_to_RV.isChecked() and self.use_GP_double_sho_kernel.isChecked():
-                self.use_GP_double_sho_kernel_dQ.setChecked(False)
-                self.use_GP_double_sho_kernel_dQ.setEnabled(False)
-                self.GP_double_sho_kernel_dQ.setEnabled(False)
-            else:
-                self.use_GP_double_sho_kernel_dQ.setChecked(True)
-                self.use_GP_double_sho_kernel_dQ.setEnabled(True)
-                self.GP_double_sho_kernel_dQ.setEnabled(True)          
-
-
-            fit.link_RV_GP = [False,
-                              self.use_tra_GP_double_sho_kernel_P_link_to_RV.isChecked(),
-                              self.use_tra_GP_double_sho_kernel_Q0_link_to_RV.isChecked(),
-                              self.use_tra_GP_double_sho_kernel_dQ_link_to_RV.isChecked(),False,False]
-
-
-                        
-        else:
-                
-            fit.link_RV_GP = [False, False, False,False,False,False]
-            
-            
-                
 ################################ RV files #######################################################
     def showDialog_fortran_input_file(self):
         global fit, ses_list
@@ -11140,7 +11041,11 @@ Transit duration: %s d
             return False
 
         if fit.doGP == True and not cycle_active(fit):
-            rv.get_RV_gps_model(fit,get_lnl=fit.get_GP_lnl)
+            # Joint fits already include the GP contribution in their sum.
+            # The legacy RV-only path can still request updated GP statistics.
+            joint_fit = any(fit.type_fit.get(name, False)
+                            for name in ('Transit', 'TTV', 'AST'))
+            rv.get_RV_gps_model(fit, get_lnl=fit.get_GP_lnl and not joint_fit)
 
         #for i in range(fit.npl):
 
@@ -12381,6 +12286,14 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         if self._calculation is not None:
             self.statusBar().showMessage('A calculation is already running')
             return False
+        if operation in ('optimize', 'native_joint', 'scipy', 'mcmc', 'nested'):
+            from initial_fit_bounds import validate_initial_bounds
+            if not validate_initial_bounds(fit):
+                self.mute_buttons(trigger=True)
+                self.statusBar().showMessage('Starting parameters are outside their limits.')
+                self.get_error_msg(fit.bound_error_msg)
+                return False
+
         try:
             worker = ProcessWorker(fit, operation, options)
         except Exception:
@@ -14837,16 +14750,12 @@ Please install via 'pip install ttvfast'.
 #############################  TEST ZONE ################################  
 
     def check_use_tra_GP(self):
+        """Restore GP selections for every transit control in the Designer form."""
         global fit
-        #but_ind = self.buttonGroup_use_tra_data_GP.checkedId()   
-
-        for j in range(20):
-    
+        for j, control in enumerate(self.use_tra_data_GP):
             if len(fit.tra_data_sets[j]) == 0:
                 continue
-            else:
-                self.use_tra_data_GP[j].setChecked(bool(fit.tra_data_sets[j][9]))
-        #print("Test",but_ind)       
+            control.setChecked(bool(fit.tra_data_sets[j][9]))
         return
 
     def set_use_astrometry(self):
@@ -14862,18 +14771,14 @@ Please install via 'pip install ttvfast'.
         self.use_imaging_ast.setChecked(bool(fit.use_ast_imaging))
 
     def set_use_tra_GP_data(self):
+        """Store transit GP selections and check all loaded dataset slots."""
         global fit
-        #but_ind = self.buttonGroup_use_tra_data_GP.checkedId()   
 
-        for j in range(20):
-    
+        for j, control in enumerate(self.use_tra_data_GP):
             if len(fit.tra_data_sets[j]) == 0:
                 continue
-            else:
-                fit.tra_data_sets[j][9] = self.use_tra_data_GP[j].isChecked()
-                
-                
-        if len([fit.tra_data_sets[j][9] for j in range(10) if len(fit.tra_data_sets[j]) != 0  and fit.tra_data_sets[j][9] ==True]) ==0:
+            fit.tra_data_sets[j][9] = control.isChecked()
+        if not any(len(data) and data[9] for data in fit.tra_data_sets.values()):
             print("No transit data ready for GP modeling!!! Reverting to 'GP==False'") 
             fit.tra_doGP = False
             self.set_gui_use_GP()

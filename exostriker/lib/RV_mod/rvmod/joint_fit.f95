@@ -122,13 +122,14 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
         meta,data,sample_time,sample_owner,ld_laws,config,settings,method,maxiter,event_capacity, &
         parameters,models,variances,loglik,components,covariance,errors,diagnostics, &
         final_event_count,final_event_model,final_rv,final_flux,final_parts,final_ma,npar,nfree,npack,nobs,nsample,npl, &
-        optimizer_options,prior_options)
+        optimizer_options,prior_options,angle_options)
     use, intrinsic :: ieee_arithmetic
+    use rv_optimizer_state, only: wrapped_normal_terms
     implicit none
     integer,intent(in) :: npar,nfree,npack,nobs,nsample,npl,method,maxiter,event_capacity
     integer,intent(in) :: free_index(nfree),map(npack),meta(nobs,4),sample_owner(nsample),ld_laws(60),config(13)
-    real(8),optional,intent(in) :: optimizer_options(9),prior_options(npar,6)
-    real(8) :: controls(9),ftol,xtol,gtol,priors(npar,6)
+    real(8),optional,intent(in) :: optimizer_options(9),prior_options(npar,6),angle_options(npar,3)
+    real(8) :: controls(9),ftol,xtol,gtol,priors(npar,6),angles(npar,3)
     logical :: optimizing
     real(8),intent(in) :: initial(npar),lower(nfree),upper(nfree),scale(nfree),packed(npack)
     real(8),intent(in) :: data(nobs,4),sample_time(nsample),settings(8)
@@ -153,7 +154,7 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
         light_key(60,4),timing_key(10*npl+2)
     real(8),allocatable :: cached_events(:,:,:)
     integer :: cached_counts(npl)
-    logical :: ok,converged,light_valid,timing_valid,blocked(nfree)
+    logical :: ok,converged,light_valid,timing_valid,blocked(nfree),periodic(nfree)
     controls=[0.d0,0.d0,0.d0,0.d0,0.d0,1.d0,0.001d0,1.d0,1.d-6]
     if(present(optimizer_options)) then
         where(optimizer_options>0.d0) controls=optimizer_options
@@ -163,6 +164,8 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     gtol=settings(7);if(controls(5)>0.d0) gtol=controls(5)
     priors=0.d0
     if(present(prior_options)) priors=prior_options
+    angles=0.d0
+    if(present(angle_options)) angles=angle_options
     optimizing=.true.
     nanval=ieee_value(0.d0,ieee_quiet_nan)
     parameters=initial;models=nanval;variances=nanval;loglik=-huge(1.d0);components=0.d0
@@ -200,6 +203,18 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     enddo
     origin=initial(free_index);ql=(lower-origin)/scale;qu=(upper-origin)/scale
     if(any(ql>0.d0) .or. any(qu<0.d0)) return
+    periodic=.false.
+    do i=1,nfree
+        j=free_index(i)
+        if(angles(j,1)==0.d0) cycle
+        if(.not.all(ieee_is_finite(angles(j,:)))) return
+        if(angles(j,2)>=angles(j,3)) return
+        periodic(i)=abs(angles(j,3)-angles(j,2)-360.d0)<1.d-10 .and. priors(j,6)==0.d0
+        if(periodic(i)) then
+            ql(i)=ieee_value(0.d0,ieee_negative_inf)
+            qu(i)=ieee_value(0.d0,ieee_positive_inf)
+        endif
+    enddo
     weight=1.d0
     do i=1,nobs
         if(meta(i,1)>=3 .and. meta(i,1)<=5) weight(i)=dble(config(meta(i,1)+7))
@@ -322,7 +337,10 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
         j=j+1;final_rv(i)=cached_rv(j);final_flux(i)=cached_flux(j);final_parts(i,:)=cached_parts(j,:)
     enddo
     final_ma=cached_ma(1:npl)
-    parameters(free_index)=origin+scale*q;models=mu;variances=var;loglik=-f
+    ! Reconstructing a bound in physical units can round just outside it.
+    ! Keep optimizer outputs inside the box before another stage uses them.
+    call chart_parameters(q,parameters)
+    models=mu;variances=var;loglik=-f
     components=0.d0
     do i=1,nobs
         j=meta(i,1)
@@ -393,6 +411,21 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
     diagnostics=[integer(8) :: merge(0,1,converged),min(it,maxiter),evals,covcode,0, &
         light_calls,timing_calls,shared_calls,shared_steps]
 contains
+    subroutine chart_parameters(x,p)
+        real(8),intent(in) :: x(nfree)
+        real(8),intent(out) :: p(npar)
+        integer :: ii,jj
+        p=initial
+        do ii=1,nfree
+            jj=free_index(ii)
+            p(jj)=origin(ii)+scale(ii)*x(ii)
+            if(periodic(ii)) then
+                p(jj)=angles(jj,2)+modulo(p(jj)-angles(jj,2),360.d0)
+            else
+                p(jj)=max(lower(ii),min(upper(ii),p(jj)))
+            endif
+        enddo
+    end subroutine
     function spread_shape(v) result(out)
         real(8),intent(in) :: v(nfree)
         real(8) :: out(nfree,nfree+1)
@@ -483,7 +516,8 @@ contains
         real(8),intent(out) :: g(nfree),information(nfree,nfree)
         logical,intent(out) :: success
         real(8) :: xp(nfree),xm(nfree),mplus(nobs),mminus(nobs),vplus(nobs),vminus(nobs), &
-            ff,hp,hm,res(nobs),mg(nobs,nfree),vg(nobs,nfree)
+            ff,hp,hm,res(nobs),mg(nobs,nfree),vg(nobs,nfree),penalty,pg,ph
+        logical :: prior_valid
         integer :: ii,jj,sp,sm
         success=.false.
         do ii=1,nfree
@@ -506,8 +540,16 @@ contains
             jj=free_index(ii)
             ff=origin(ii)+scale(ii)*x(ii)
             if(priors(jj,3)/=0.d0) then
-                g(ii)=g(ii)+(ff-priors(jj,1))*scale(ii)/priors(jj,2)**2
-                information(ii,ii)=information(ii,ii)+(scale(ii)/priors(jj,2))**2
+                if(angles(jj,1)/=0.d0) then
+                    call wrapped_normal_terms(ff,priors(jj,1),priors(jj,2),angles(jj,2),angles(jj,3), &
+                        penalty,pg,ph,prior_valid)
+                    if(.not.prior_valid) return
+                    g(ii)=g(ii)+pg*scale(ii)
+                    information(ii,ii)=information(ii,ii)+ph*scale(ii)**2
+                else
+                    g(ii)=g(ii)+(ff-priors(jj,1))*scale(ii)/priors(jj,2)**2
+                    information(ii,ii)=information(ii,ii)+(scale(ii)/priors(jj,2))**2
+                endif
             endif
             if(priors(jj,6)/=0.d0) then
                 if(ff<=0.d0) return
@@ -522,11 +564,20 @@ contains
         real(8),intent(out) :: penalty
         integer,intent(out) :: istat
         integer :: ii
+        real(8) :: angular_penalty,pg,ph
+        logical :: prior_valid
         penalty=0.d0;istat=1
         do ii=1,npar
             if(priors(ii,3)/=0.d0) then
-                penalty=penalty+0.5d0*((p(ii)-priors(ii,1))/priors(ii,2))**2+ &
-                    log(priors(ii,2))+0.91893853320467274178d0
+                if(angles(ii,1)/=0.d0) then
+                    call wrapped_normal_terms(p(ii),priors(ii,1),priors(ii,2),angles(ii,2),angles(ii,3), &
+                        angular_penalty,pg,ph,prior_valid)
+                    if(.not.prior_valid) return
+                    penalty=penalty+angular_penalty
+                else
+                    penalty=penalty+0.5d0*((p(ii)-priors(ii,1))/priors(ii,2))**2+ &
+                        log(priors(ii,2))+0.91893853320467274178d0
+                endif
             endif
             if(priors(ii,6)/=0.d0) then
                 if(p(ii)<=0.d0) return
@@ -555,7 +606,8 @@ contains
         pi=acos(-1.d0);istat=1;value=huge(1.d0)/100.d0;model=0.d0;variance=1.d0
         if(optimizing .and. controls(2)>0.d0 .and. evals>=int(controls(2))) return
         evals=evals+1
-        p=initial;p(free_index)=origin+scale*x;v=packed
+        call chart_parameters(x,p)
+        v=packed
         call prior_penalty(p,penalty,istat)
         if(istat/=0) return
         istat=1
@@ -708,12 +760,14 @@ contains
             light_calls=light_calls+1
             call rv_transit_likelihood(sample_time,sample_owner,rvtime(1:nr),meta(inds(1:nr),2), &
                 meta(inds(1:nr),1),obs(1:nr),err(1:nr),cov(1:nr),sorted,masses,sm,rs,settings(1), &
-                config(1),config(2),config(7),tzero,ld_laws,tset,rset,base,trend,64,settings(2), &
+                config(1),config(2),config(7),tzero,ld_laws,tset,rset,base,[0.d0,0.d0],64,settings(2), &
                 settings(3),1000000,rv(1:nr),flux(1:nr),tm(1:nr),res(1:nr),tr(1:nr), &
                 plog(1:nr),byset,comp,ll,chi,radii,parts(1:nr,:),ma,te,sc,nsample,nr,npl)
             if(sc/=0) then
                 istat=sc;return
             endif
+            ! Cache only the physical orbit. Nuisance trends are added below
+            ! on every trial, including trials that reuse this trajectory.
             cached_rv(1:nr)=rv(1:nr);cached_flux(1:nr)=flux(1:nr);cached_ma=ma;cached_parts(1:nr,:)=parts(1:nr,:)
             physical_key=v(1:10*npl+2);light_key=tset(:,3:6);light_valid=.true.
             endif
@@ -851,12 +905,13 @@ subroutine native_joint_fit(initial,free_index,lower,upper,scale,packed,map, &
         meta,data,sample_time,sample_owner,ld_laws,config,settings,method,maxiter,event_capacity, &
         parameters,models,variances,loglik,components,covariance,errors,diagnostics, &
         final_event_count,final_event_model,final_rv,final_flux,final_parts,final_ma,npar,nfree,npack,nobs,nsample,npl, &
-        optimizer_options,prior_options)
+        optimizer_options,prior_options,angle_options)
     use, intrinsic :: ieee_arithmetic
+    use rv_optimizer_state, only: wrapped_normal_terms
     implicit none
     integer,intent(in) :: npar,nfree,npack,nobs,nsample,npl,method,maxiter,event_capacity
     integer,intent(in) :: free_index(nfree),map(npack),meta(nobs,4),sample_owner(nsample),ld_laws(60),config(13)
-    real(8),optional,intent(in) :: optimizer_options(9),prior_options(npar,6)
+    real(8),optional,intent(in) :: optimizer_options(9),prior_options(npar,6),angle_options(npar,3)
     real(8) :: controls(9),ftol,xtol,gtol
     logical :: optimizing
     real(8),intent(in) :: initial(npar),lower(nfree),upper(nfree),scale(nfree),packed(npack)
