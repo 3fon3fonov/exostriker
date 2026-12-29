@@ -94,7 +94,7 @@ except (ImportError, KeyError) as e:
 
 from .parameters import *
 from .CustomSampler import CustomSampler
-from .posterior import posterior_summary, posterior_errors
+from .posterior import posterior_summary, posterior_errors, centered_samples
 from .dilution import ensure_dilution_parameters, validate_dilution
 from .Warning_log import Warning_log
 from .functions import *
@@ -3835,7 +3835,8 @@ def run_nestsamp(obj, **kwargs):
     samp_maxlnl, maxlnl = get_best_lnl_of_samples(np.asarray(sampler.results.samples, dtype=float), ln_ns, len(pp))
     obj.nest_stat["best"] = samp_maxlnl
     obj.nest_stat["mode"] = get_mode_of_samples(obj.ns_sampler.samples,len(pp))
-    obj.nest_stat["MAD"]  = get_MAD_of_samples(obj.ns_sampler.samples,len(pp))
+    obj.nest_stat["MAD"]  = get_MAD_of_samples(centered_samples(
+        obj.ns_sampler.samples, obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl, bounds=bb), len(pp))
 
 
     if (obj.ns_save_means):
@@ -4226,7 +4227,8 @@ def run_mcmc(obj, **kwargs):
     #obj.mcmc_stat["median"] = sampler.median
     obj.mcmc_stat["best"] = sampler.maxlnL
     obj.mcmc_stat["mode"] = get_mode_of_samples(sampler.samples,len(pp))
-    obj.mcmc_stat["MAD"]  = get_MAD_of_samples(sampler.samples,len(pp))
+    obj.mcmc_stat["MAD"]  = get_MAD_of_samples(centered_samples(
+        sampler.samples, obj.f_for_mcmc, obj.ndset, obj.npl, obj.hkl, bounds=bb), len(pp))
 
 
     # Now we will save new parameters and their errors (different + and - errors in this case). Flag save_means determines if we want to take means as new best fit parameters or stick to old ones and calculate errors with respect to that
