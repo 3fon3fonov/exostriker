@@ -456,6 +456,13 @@ def get_transit_ts(obj,  kernel_id=-1):
     return
 
 
+def ttvfast_positions(planets, stellar_mass, times):
+    """TTVFast needs the planets from the inside out; return events with the caller's indices."""
+    order = np.argsort([planet.period for planet in planets], kind='stable')
+    results = ttvfast.ttvfast([planets[j] for j in order], stellar_mass, times[0], times[1], times[2], input_flag=0)
+    return [(int(order[int(row[0])]),) + tuple(row[1:]) for row in zip(*results['positions'])]
+
+
 def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=False):
 
     pl_par = []
@@ -501,8 +508,7 @@ def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=
         planet = ttvfast.models.Planet(*pl_params)
         planets.append(planet)
 
-    results = ttvfast.ttvfast(planets, stellar_mass,times[0],times[1],times[2],input_flag=0)
-    result_rows = list(zip(*results['positions']))
+    result_rows = ttvfast_positions(planets, stellar_mass, times)
 
     n1   = [item[0] for item in result_rows]
  
@@ -1101,9 +1107,7 @@ def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results
   
     #print(pl_mass)
     
-    results = ttvfast.ttvfast(planets, stellar_mass, times[0],times[1],times[2], input_flag=0)
-    result_rows = list(zip(*results['positions']))
-    #result_rows_rv = list(results['rv'])
+    result_rows = ttvfast_positions(planets, stellar_mass, times)
  
 
     n1   = [item[0] for item in result_rows]
@@ -1371,7 +1375,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         #print(i,tran_t0)
                     m[i] = batman.TransitModel(tr_params, t_)
                     tr_ind = np.where(np.logical_and(t_ >= tran_t0-0.3, t_ <= tran_t0+0.3))
-                    flux_model_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]
+                    flux_model_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]
 
 
             elif get_TTVs[0] == True:
@@ -1383,7 +1387,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
         
                     m[i] = batman.TransitModel(tr_params, t_)
                     tr_ind = np.where(np.logical_and(t_ >= tran_t0-0.3, t_ <= tran_t0+0.3))
-                    flux_model_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]    
+                    flux_model_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]    
             else:
                 m[i] = batman.TransitModel(tr_params, t_)
                 flux_model_ = flux_model_ * m[i].light_curve(tr_params) 
@@ -1533,6 +1537,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                 continue
 
             t_all_ = tr_files[j][0]
+            tra_model_fact = int(tra_model_fact)  # saved sessions can contain a float
             
             t_rich_ = np.hstack([np.linspace(t_all_[:-1]-0.3, t_all_[1:]+0.3, tra_model_fact + 1, axis=1)[:, :-1]]).flatten()
             t_rich_ = np.append(t_rich_, t_all_[-1])             
@@ -1602,7 +1607,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         
                         m[i] = batman.TransitModel(tr_params, t_rich_)
                         tr_ind = np.where(np.logical_and(t_rich_ >= tran_t0-0.3, t_rich_ <= tran_t0+0.3))
-                        flux_model_rich_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]
+                        flux_model_rich_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]
                         
                 elif get_TTVs[0] == True:
                     
@@ -1613,7 +1618,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
                         m[i] = batman.TransitModel(tr_params, t_rich_)
                         tr_ind = np.where(np.logical_and(t_rich_ >= tran_t0-0.3, t_rich_ <= tran_t0+0.3))
-                        flux_model_rich_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]  
+                        flux_model_rich_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]  
                         
                 else:
                     m[i] = batman.TransitModel(tr_params, t_rich_)
@@ -1621,29 +1626,17 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
 
 
-            if chord_transits:
-                # Apply the same baseline reference as the observation-time
-                # model; dense samples extend beyond the first observation.
-                if tr_files[j][10]:
-                    order = np.argsort(t_all_, kind='stable')
-                    covariate = np.interp(t_rich_, np.asarray(t_all_)[order],
-                                          np.asarray(tr_files[j][3])[order])
-                else:
-                    covariate = t_rich_-t_all_[0]
-                linear = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l]
-                quadratic = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l]
-                flux_model_rich_ += linear*covariate + quadratic*covariate**2
+            # Apply the same baseline reference as the observation-time
+            # model; dense samples extend beyond the first observation.
+            if tr_files[j][10]:
+                order = np.argsort(t_all_, kind='stable')
+                covariate = np.interp(t_rich_, np.asarray(t_all_)[order],
+                                      np.asarray(tr_files[j][3])[order])
             else:
-                if tr_files[j][10] == True:
-                    flux_model_rich_ = get_airmass_model(t_rich_,flux_model_rich_,0.0,
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l],
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l])           
-                else:
-                    flux_model_rich_ = get_quad_model(t_rich_,flux_model_rich_,0.0,
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l],
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l])
-
-
+                covariate = t_rich_-t_all_[0]
+            linear = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l]
+            quadratic = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l]
+            flux_model_rich_ += linear*covariate + quadratic*covariate**2
 
             flux_model_rich_ = flux_model_rich_*dilution.get(j, tr_files[j][8]) + (1.0 - dilution.get(j, tr_files[j][8])) 
 
@@ -5230,7 +5223,7 @@ class signal_fit(object):
         self.tr_params_use = [False, False,False,False,False,False,False]
 
         self.transit_results = [0.0,0.0,0.0]
-        self.tra_model_fact = 10.0
+        self.tra_model_fact = 10
 
     def init_sciPy_minimizer(self):
 
