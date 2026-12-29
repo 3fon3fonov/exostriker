@@ -6062,7 +6062,9 @@ class signal_fit(object):
     
                     print("Kepler/K2 or other telescope light curve detected.")
                     
-                    tra_JD = tra_JD + 2457000.0
+                    # Kepler and K2 use BKJD = BJD - 2454833, unlike TESS.
+                    tra_JD = (tra_JD + float(sc[1].header.get('BJDREFI', 2454833))
+                              + float(sc[1].header.get('BJDREFF', 0.0)))
                     tra_airmass_ = np.zeros(len(tra_JD))
 
 
