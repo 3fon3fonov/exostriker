@@ -1537,6 +1537,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                 continue
 
             t_all_ = tr_files[j][0]
+            tra_model_fact = int(tra_model_fact)  # saved sessions can contain a float
             
             t_rich_ = np.hstack([np.linspace(t_all_[:-1]-0.3, t_all_[1:]+0.3, tra_model_fact + 1, axis=1)[:, :-1]]).flatten()
             t_rich_ = np.append(t_rich_, t_all_[-1])             
@@ -5234,7 +5235,7 @@ class signal_fit(object):
         self.tr_params_use = [False, False,False,False,False,False,False]
 
         self.transit_results = [0.0,0.0,0.0]
-        self.tra_model_fact = 10.0
+        self.tra_model_fact = 10
 
     def init_sciPy_minimizer(self):
 
