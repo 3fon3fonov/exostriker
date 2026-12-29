@@ -1375,7 +1375,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         #print(i,tran_t0)
                     m[i] = batman.TransitModel(tr_params, t_)
                     tr_ind = np.where(np.logical_and(t_ >= tran_t0-0.3, t_ <= tran_t0+0.3))
-                    flux_model_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]
+                    flux_model_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]
 
 
             elif get_TTVs[0] == True:
@@ -1387,7 +1387,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
         
                     m[i] = batman.TransitModel(tr_params, t_)
                     tr_ind = np.where(np.logical_and(t_ >= tran_t0-0.3, t_ <= tran_t0+0.3))
-                    flux_model_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]    
+                    flux_model_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]    
             else:
                 m[i] = batman.TransitModel(tr_params, t_)
                 flux_model_ = flux_model_ * m[i].light_curve(tr_params) 
@@ -1606,7 +1606,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         
                         m[i] = batman.TransitModel(tr_params, t_rich_)
                         tr_ind = np.where(np.logical_and(t_rich_ >= tran_t0-0.3, t_rich_ <= tran_t0+0.3))
-                        flux_model_rich_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]
+                        flux_model_rich_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]
                         
                 elif get_TTVs[0] == True:
                     
@@ -1617,7 +1617,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
                         m[i] = batman.TransitModel(tr_params, t_rich_)
                         tr_ind = np.where(np.logical_and(t_rich_ >= tran_t0-0.3, t_rich_ <= tran_t0+0.3))
-                        flux_model_rich_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]  
+                        flux_model_rich_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]  
                         
                 else:
                     m[i] = batman.TransitModel(tr_params, t_rich_)
