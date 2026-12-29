@@ -3292,7 +3292,8 @@ def lnprior(p,b,priors):
 
 
 def jeffereys_prior(p,b):
-
+    if not np.isfinite(p) or not np.all(np.isfinite(b[:2])) or b[0] <= 0 or b[1] <= b[0] or p < b[0] or p > b[1]:
+        return -np.inf
     loglik =   np.log( 1.0/  ( p*(np.log(b[1]) - np.log(b[0]) )) )
     return loglik
 
@@ -8106,6 +8107,16 @@ class signal_fit(object):
         self.b_for_mcmc = np.array(self.b_for_mcmc)
         self.nr_pr_for_mcmc = np.array(self.nr_pr_for_mcmc)
         self.jeff_pr_for_mcmc = np.array(self.jeff_pr_for_mcmc)
+
+        # A Jeffreys prior is defined on [a, b] only, in every sampler and optimizer.
+        self.b_for_mcmc = np.array(self.b_for_mcmc, dtype=float)
+        for j in range(len(self.par_for_mcmc)):
+            a, b, use = self.jeff_pr_for_mcmc[j]
+            if use:
+                lower, upper = max(self.b_for_mcmc[j][0], a), min(self.b_for_mcmc[j][1], b)
+                if lower >= upper:
+                    raise ValueError('%s: the Jeffreys prior range and the bounds do not overlap.' % self.e_for_mcmc[j])
+                self.b_for_mcmc[j] = [lower, upper]
 
         from mix_priors import prepare as prepare_mix_priors
         prepare_mix_priors(self)
