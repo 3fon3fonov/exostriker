@@ -456,6 +456,13 @@ def get_transit_ts(obj,  kernel_id=-1):
     return
 
 
+def ttvfast_positions(planets, stellar_mass, times):
+    """TTVFast needs the planets from the inside out; return events with the caller's indices."""
+    order = np.argsort([planet.period for planet in planets], kind='stable')
+    results = ttvfast.ttvfast([planets[j] for j in order], stellar_mass, times[0], times[1], times[2], input_flag=0)
+    return [(int(order[int(row[0])]),) + tuple(row[1:]) for row in zip(*results['positions'])]
+
+
 def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=False):
 
     pl_par = []
@@ -501,8 +508,7 @@ def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=
         planet = ttvfast.models.Planet(*pl_params)
         planets.append(planet)
 
-    results = ttvfast.ttvfast(planets, stellar_mass,times[0],times[1],times[2],input_flag=0)
-    result_rows = list(zip(*results['positions']))
+    result_rows = ttvfast_positions(planets, stellar_mass, times)
 
     n1   = [item[0] for item in result_rows]
  
@@ -1101,9 +1107,7 @@ def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results
   
     #print(pl_mass)
     
-    results = ttvfast.ttvfast(planets, stellar_mass, times[0],times[1],times[2], input_flag=0)
-    result_rows = list(zip(*results['positions']))
-    #result_rows_rv = list(results['rv'])
+    result_rows = ttvfast_positions(planets, stellar_mass, times)
  
 
     n1   = [item[0] for item in result_rows]
