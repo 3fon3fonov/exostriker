@@ -2893,16 +2893,13 @@ def common_member(a, b):
 
 def bin_data(JD,rv,sigma,idset, bin_size = 1.0):
 
-
+    # Each point belongs to exactly one bin, which starts at its first point.
+    order = np.argsort(JD, kind='stable')
     binning_list = []
-    v_l = [1100000,1212234324]
-    for i in range(len(JD)):
-        b_l = [x for x,z in enumerate(JD) if abs(z - JD[i]) < bin_size]
-        if common_member(b_l, v_l):
-            continue
-        else:
-            binning_list.append(b_l)
-            v_l = b_l
+    for i in order:
+        if len(binning_list) == 0 or JD[i] - JD[binning_list[-1][0]] >= bin_size:
+            binning_list.append([])
+        binning_list[-1].append(i)
 
     mj_all = []
     mr_all = []
