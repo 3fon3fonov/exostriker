@@ -28,6 +28,9 @@ def _row(session, name, slot, plural=False):
         priors = getattr(session, name + suffix, None)
         if priors is not None:
             row[start:start+3] = priors[slot]
+    if row[7]:
+        # A Jeffreys prior is defined on [a, b] only.
+        row[0], row[1] = max(row[0], row[5]), min(row[1], row[6])
     if name == 'i':
         selected = []
         for code, family in ((1, 'sin'), (2, 'cos')):

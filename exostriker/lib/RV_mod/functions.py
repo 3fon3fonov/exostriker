@@ -1522,11 +1522,9 @@ def get_median_of_samples(samples, nsamp):
     return median_samp
 
 def get_MAD_of_samples(samples, nsamp):
-
-    mad_samp = []
-    for i in range(nsamp):
-        mad_samp.append(np.mean(np.absolute(samples[:,i] - np.mean(samples[:,i]))))
-    return mad_samp
+    """Median absolute deviation from the median of each column."""
+    samples = np.asarray(samples, dtype=float)[:, :nsamp]
+    return list(np.median(np.absolute(samples - np.median(samples, axis=0)), axis=0))
 
 
 
