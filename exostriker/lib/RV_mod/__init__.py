@@ -1626,29 +1626,17 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
 
 
-            if chord_transits:
-                # Apply the same baseline reference as the observation-time
-                # model; dense samples extend beyond the first observation.
-                if tr_files[j][10]:
-                    order = np.argsort(t_all_, kind='stable')
-                    covariate = np.interp(t_rich_, np.asarray(t_all_)[order],
-                                          np.asarray(tr_files[j][3])[order])
-                else:
-                    covariate = t_rich_-t_all_[0]
-                linear = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l]
-                quadratic = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l]
-                flux_model_rich_ += linear*covariate + quadratic*covariate**2
+            # Apply the same baseline reference as the observation-time
+            # model; dense samples extend beyond the first observation.
+            if tr_files[j][10]:
+                order = np.argsort(t_all_, kind='stable')
+                covariate = np.interp(t_rich_, np.asarray(t_all_)[order],
+                                      np.asarray(tr_files[j][3])[order])
             else:
-                if tr_files[j][10] == True:
-                    flux_model_rich_ = get_airmass_model(t_rich_,flux_model_rich_,0.0,
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l],
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l])           
-                else:
-                    flux_model_rich_ = get_quad_model(t_rich_,flux_model_rich_,0.0,
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l],
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l])
-
-
+                covariate = t_rich_-t_all_[0]
+            linear = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l]
+            quadratic = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l]
+            flux_model_rich_ += linear*covariate + quadratic*covariate**2
 
             flux_model_rich_ = flux_model_rich_*dilution.get(j, tr_files[j][8]) + (1.0 - dilution.get(j, tr_files[j][8])) 
 
