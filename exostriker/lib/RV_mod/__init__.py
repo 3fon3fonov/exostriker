@@ -2040,31 +2040,34 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
             ttv_loglik = ttvs_loglik(par,vel_files,ttv_files,npl,stmass,ttv_times,hkl,fit_results=rvmod, return_model = False,components=opt.get("TTV_fit_components"))
  
     if opt["AMD_stab"] == True and npl >=2:
-               
+
+        rows = np.array(par[len(vel_files)*2:len(vel_files)*2 + 7*npl], dtype=float).reshape(npl, 7)
+        if hkl:
+            # The packed columns are e*sin(omega) and e*cos(omega).
+            rows[:, 2] = np.hypot(rows[:, 2], rows[:, 3])
+        if copl_incl:
+            rows[:, 5] = rows[np.argmin(rows[:, 1]), 5]
+        pl_mass, pl_a = mass_a_from_jacobi_el(rows, npl, stmass)
+        order = np.argsort(pl_a)
+        pl_ecc, pl_mass, pl_a = rows[order, 2], pl_mass[order], pl_a[order]
+
         for i in range(npl - 1):
 
-            pl_mass_in,ap_in = mass_a_from_Kepler_fit([par[len(vel_files)*2 + 7*i],
-                                par[len(vel_files)*2 +7*i+1],
-                                par[len(vel_files)*2 +7*i+2],
-                                par[len(vel_files)*2 +7*i+3],
-                                par[len(vel_files)*2 +7*i+4]],1,stmass) ##################TB FIXED! 
+            alpha    = pl_a[i]/pl_a[i+1]
+            gamma    = pl_mass[i]/pl_mass[i+1]
+            epsilon  = (pl_mass[i] + pl_mass[i+1])/(stmass*1047.5654817267318)
 
-            pl_mass_out,ap_out = mass_a_from_Kepler_fit([par[len(vel_files)*2 + 7*(i+1)],
-                                par[len(vel_files)*2 +7*(i+1)+1],
-                                par[len(vel_files)*2 +7*(i+1)+2],
-                                par[len(vel_files)*2 +7*(i+1)+3],
-                                par[len(vel_files)*2 +7*(i+1)+4]],1,stmass) ##################TB FIXED! 
-
-            alpha    = ap_in/ap_out
-            gamma    = pl_mass_in/pl_mass_out
-            epsilon  = (pl_mass_in + pl_mass_out)/(stmass*1047.5654817267318)
-
-            AMD = gamma*np.sqrt(alpha)*(1.-np.sqrt(1.- par[len(vel_files)*2 +7*i+2]**2)) + 1.- np.sqrt(1.- par[len(vel_files)*2 + 7*(i+1) +2]**2)
+            AMD = gamma*np.sqrt(alpha)*(1.-np.sqrt(1.- pl_ecc[i]**2)) + 1.- np.sqrt(1.- pl_ecc[i+1]**2)
 
             AMD_Hill = gamma*np.sqrt(alpha) + 1. - (1.+gamma)**1.5 * np.sqrt(alpha/(gamma+alpha) * (1.+(3.**(4./3.)*epsilon**(2./3.)*gamma)/((1.+gamma)**2)))
  
             if AMD >= AMD_Hill:
-                return (rv_loglik + tr_loglik + ttv_loglik  + astr_loglik)* 2.0*np.exp(1.0 - AMD_Hill/AMD)
+                # Subtract the penalty: a positive lnL (light curves, TTVs)
+                # must not be rewarded for an unstable configuration.
+                if AMD <= 0.0:
+                    return -np.inf
+                total = float(np.squeeze(rv_loglik + tr_loglik + ttv_loglik  + astr_loglik))
+                return total - max(abs(total), 1.0)*(2.0*np.exp(1.0 - AMD_Hill/AMD) - 1.0)
  
 
 
