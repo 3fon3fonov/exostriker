@@ -1522,12 +1522,10 @@ def get_median_of_samples(samples, nsamp):
     return median_samp
 
 def get_MAD_of_samples(samples, nsamp):
-
-    mad_samp = []
-    for i in range(nsamp):
-        mad_samp.append(np.mean(np.absolute(samples[:,i] - np.mean(samples[:,i]))))
-    return mad_samp
-
+    """Return raw median absolute deviations, without Gaussian scaling."""
+    values = np.asarray(samples)[:, :nsamp]
+    medians = np.median(values, axis=0)
+    return np.median(np.abs(values - medians), axis=0).tolist()
 
 
 def get_best_lnl_of_samples(samples,lnl, nsamp):
@@ -2892,17 +2890,28 @@ def common_member(a, b):
 
 
 def bin_data(JD,rv,sigma,idset, bin_size = 1.0):
+    """Bin every point once in time order, with spans strictly below bin_size.
 
+    Each bin starts at its first observation. Existing value weights and
+    uncertainty aggregation are retained.
+    """
+    JD = np.asarray(JD)
+    rv = np.asarray(rv)
+    sigma = np.asarray(sigma)
+    idset = np.asarray(idset)
+    if JD.ndim != 1 or any(values.shape != JD.shape for values in (rv, sigma, idset)):
+        raise ValueError("Binning requires matching one-dimensional arrays.")
+    if not np.isfinite(bin_size) or bin_size <= 0:
+        raise ValueError("Bin size must be finite and positive.")
+    if not np.all(np.isfinite(JD)):
+        raise ValueError("Binning requires finite timestamps.")
 
     binning_list = []
-    v_l = [1100000,1212234324]
-    for i in range(len(JD)):
-        b_l = [x for x,z in enumerate(JD) if abs(z - JD[i]) < bin_size]
-        if common_member(b_l, v_l):
-            continue
+    for index in np.argsort(JD, kind='stable'):
+        if not binning_list or JD[index] - JD[binning_list[-1][0]] >= bin_size:
+            binning_list.append([index])
         else:
-            binning_list.append(b_l)
-            v_l = b_l
+            binning_list[-1].append(index)
 
     mj_all = []
     mr_all = []
@@ -4360,12 +4369,19 @@ def run_stability(obj, timemax=3000.0, timestep=10, timeout_sec=1000.0,
         save_dir = Path(stab_save_dir)
         if not save_dir.is_absolute():
             save_dir = Path.cwd() / 'stability' / save_dir
+    initial = None
+    if getattr(obj, 'mod_dynamical', False):
+        from shared_dynamics import initial_state
+        masses, initial = initial_state(obj, used_indices)
+        for row, mass in zip(planets, masses):
+            row[0] = mass
+    state_options = {} if initial is None else {'initial_state': initial}
     result = integrate(
         obj.params.stellar_mass, planets, timemax=timemax,
         timestep=timestep, timeout_sec=timeout_sec, integrator=integrator,
         output_step=output_step, use_fixed_steps=use_fixed_steps,
         fixed_steps=fixed_steps, gr_step=getattr(obj, 'GR_step', 1),
-        save_dir=save_dir)
+        save_dir=save_dir, **state_options)
     from integration_period import record_period_source
     record_period_source(obj, used_indices)
     obj.swift_evol = result
@@ -4503,22 +4519,33 @@ def run_stability_rebound(
 
     sim = rebound.Simulation()
 
-    sim.G = 4.0 * np.pi * np.pi
+    if getattr(obj, 'mod_dynamical', False):
+        from shared_dynamics import initial_state
+        masses, state = initial_state(obj, used_indices)
+        # REBOUND evolves in years here; fitted velocities are AU/day.
+        sim.G = 1.32712440018e20 * (365.25 * 86400.) ** 2 / 1.49597892e11 ** 3
+        star = -np.sum(state * masses[:, None], axis=0) / (obj.params.stellar_mass + masses.sum())
+        barycentric = np.vstack((star, state + star))
+        for mass, body in zip(np.r_[obj.params.stellar_mass, masses], barycentric):
+            sim.add(m=float(mass), x=body[0], y=body[1], z=body[2],
+                    vx=body[3] * 365.25, vy=body[4] * 365.25, vz=body[5] * 365.25)
+    else:
+        sim.G = 4.0 * np.pi * np.pi
  
-    sim.add(m=float(obj.params.stellar_mass))
+        sim.add(m=float(obj.params.stellar_mass))
 
-    for j in used_indices:
-        sim.add(
-            m=float(obj.masses[j]) * mjup_to_msun,
-            a=float(obj.semimajor[j]),
-            e=float(obj.e[j]),
-            inc=float(obj.i[j]) * deg_to_rad,
-            Omega=float(obj.Node[j]) * deg_to_rad,
-            omega=float(obj.w[j]) * deg_to_rad,
-            M=float(obj.M0[j]) * deg_to_rad
-            #primary=sim.particles[0],
-            #jacobi_masses = True
-        )
+        for j in used_indices:
+            sim.add(
+                m=float(obj.masses[j]) * mjup_to_msun,
+                a=float(obj.semimajor[j]),
+                e=float(obj.e[j]),
+                inc=float(obj.i[j]) * deg_to_rad,
+                Omega=float(obj.Node[j]) * deg_to_rad,
+                omega=float(obj.w[j]) * deg_to_rad,
+                M=float(obj.M0[j]) * deg_to_rad
+                #primary=sim.particles[0],
+                #jacobi_masses = True
+            )
  
 
     if move_to_com:

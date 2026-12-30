@@ -331,7 +331,26 @@ def orbital_refresh(s, **options):
     s._magnetic_cycle_orbital_refresh = True
     s._relative_model_refresh = True
     try:
-        return s.fitting(**options)
+        result = s.fitting(**options)
+        if s.flag != 1:
+            s.loglik = -np.inf
+            raise RuntimeError('RV model refresh failed; joint results were not published.')
+        from native_transit_model import session_jacobi_convention
+        if s.mod_dynamical and (s.type_fit.get('Transit') or s.type_fit.get('TTV')
+                                or session_jacobi_convention(s) == 'ttvfast'):
+            from mass_parameterization import session_rows
+            from shared_dynamics import synchronize_rv
+            from mixed_dynamics import dynamical_mask
+            slots = list(np.flatnonzero(s.use_planet))
+            rows = session_rows(s, slots)
+            jitters = {slot: s.jitt[s.mcmc_dataset_slots[0]] if s.jit_flag else value
+                       for slot, value in s.jitt.items()}
+            synchronize_rv(s.fit_results, rows, jitters,
+                           [s.rv_lintr, s.rv_quadtr], s.params.stellar_mass,
+                           s.epoch, s.time_step_model, s.dyn_model_accuracy * 1.e-13,
+                           session_jacobi_convention(s), dynamical_mask(s, slots))
+            s.loglik = s.fit_results.loglik
+        return result
     finally:
         s._magnetic_cycle_orbital_refresh = old
         s._relative_model_refresh = old_relative

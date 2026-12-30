@@ -21,6 +21,8 @@ os.environ["NUMEXPR_NUM_THREADS"] = "1"
 #import emcee
 import emcee_ES as emcee
 import numpy as np
+from orbital_conventions import resolve_jacobi as session_jacobi_convention
+from orbital_conventions import reference_index, reference_slot
 from fit_statistics import joint_information_criteria
 #import matplotlib.pyplot as plt
 #plt.switch_backend('SVG')
@@ -94,7 +96,7 @@ except (ImportError, KeyError) as e:
 
 from .parameters import *
 from .CustomSampler import CustomSampler
-from .posterior import posterior_summary, posterior_errors
+from .posterior import posterior_summary, posterior_errors, centered_samples
 from .dilution import ensure_dilution_parameters, validate_dilution
 from .Warning_log import Warning_log
 from .functions import *
@@ -456,7 +458,8 @@ def get_transit_ts(obj,  kernel_id=-1):
     return
 
 
-def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=False):
+def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=False,
+             epoch=None, jacobi_convention=None, dynamic=True, coplanar_reference=None):
 
     pl_par = []
     for i in range(npl):
@@ -501,7 +504,14 @@ def ttvs_mod(par,vel_files,npl, stellar_mass, times, planet_N, hkl, fit_results=
         planet = ttvfast.models.Planet(*pl_params)
         planets.append(planet)
 
-    results = ttvfast.ttvfast(planets, stellar_mass,times[0],times[1],times[2],input_flag=0)
+    if jacobi_convention is not None:
+        from shared_dynamics import classical_rows, timing_events
+        rows = classical_rows(par, len(vel_files), npl, hkl, coplanar_reference)
+        events = timing_events(rows, stellar_mass, times[0] if epoch is None else epoch,
+                               times[0], times[2], times[1], jacobi_convention, dynamic)
+        return [events[planet_N][:, column] for column in range(4)]
+    from ttvfast_ordering import ttvfast_positions
+    results = ttvfast_positions(planets, stellar_mass, times[0], times[1], times[2])
     result_rows = list(zip(*results['positions']))
 
     n1   = [item[0] for item in result_rows]
@@ -529,7 +539,31 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
                    stellar_mass, times, hkl, fit_results=False,
                    return_model=False, model_max=0, model_samp=1000, v_rad=0.,
                    astrometric_cartesian=False, node_convention='legacy_stellar',
-                   astrometric_orbit_mask=None):
+                   astrometric_orbit_mask=None, backend='native', dynamic=False,
+                   step=1., tolerance=1.e-12, jacobi_mode=0, copl_incl=False,
+                   dynamical_planets=None, astrometric_extras=None, coplanar_reference=0):
+    """Use classical or perspective likelihoods according to the selected mode."""
+    if astrometric_extras:
+        from astrometric_extras import combined
+        return combined(_ast_loglik_all, locals())
+    return _ast_loglik_all(
+        par, vel_files, ast_files_hipp, ast_files_gaia, npl, stellar_mass,
+        times, hkl, fit_results=fit_results, return_model=return_model,
+        model_max=model_max, model_samp=model_samp, v_rad=v_rad,
+        astrometric_cartesian=astrometric_cartesian, node_convention=node_convention,
+        astrometric_orbit_mask=astrometric_orbit_mask, backend=backend,
+        dynamic=dynamic, step=step, tolerance=tolerance, jacobi_mode=jacobi_mode,
+        copl_incl=copl_incl, coplanar_reference=coplanar_reference, dynamical_planets=dynamical_planets,
+    )
+
+
+def _ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
+                   stellar_mass, times, hkl, fit_results=False,
+                   return_model=False, model_max=0, model_samp=1000, v_rad=0.,
+                   astrometric_cartesian=False, node_convention='legacy_stellar',
+                   astrometric_orbit_mask=None, backend='native', dynamic=False,
+                   step=1., tolerance=1.e-12, jacobi_mode=0, copl_incl=False,
+                   dynamical_planets=None, astrometric_extras=None, coplanar_reference=0):
     """Use classical or perspective likelihoods according to the selected mode."""
     hip_result = ast_loglik_hipp(
         par, vel_files, ast_files_hipp, npl, stellar_mass, times, hkl,
@@ -539,6 +573,9 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
         astrometric_cartesian=astrometric_cartesian,
         node_convention=node_convention,
         astrometric_orbit_mask=astrometric_orbit_mask,
+        backend=backend, dynamic=dynamic, step=step, tolerance=tolerance,
+        jacobi_mode=jacobi_mode, copl_incl=copl_incl, coplanar_reference=coplanar_reference,
+        dynamical_planets=dynamical_planets, astrometric_extras=astrometric_extras,
     )
     gaia_result = ast_loglik_gaia(
         par, vel_files, ast_files_gaia, npl, stellar_mass, times, hkl,
@@ -548,6 +585,9 @@ def ast_loglik_all(par, vel_files, ast_files_hipp, ast_files_gaia, npl,
         astrometric_cartesian=astrometric_cartesian,
         node_convention=node_convention,
         astrometric_orbit_mask=astrometric_orbit_mask,
+        backend=backend, dynamic=dynamic, step=step, tolerance=tolerance,
+        jacobi_mode=jacobi_mode, copl_incl=copl_incl, coplanar_reference=coplanar_reference,
+        dynamical_planets=dynamical_planets, astrometric_extras=astrometric_extras,
     )
     
     
@@ -562,13 +602,30 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
                     model_samp=1000, use_with_gaia=False, v_rad=0.0,
                     ast_files_gaia=None, plot_planet=None,
                     astrometric_cartesian=False, node_convention='legacy_stellar',
-                   astrometric_orbit_mask=None):
+                   astrometric_orbit_mask=None, backend='native', dynamic=False,
+                   step=1., tolerance=1.e-12, jacobi_mode=0, copl_incl=False,
+                   dynamical_planets=None, astrometric_extras=None, coplanar_reference=0):
     """Use L_hip in Standard mode and perspective propagation in Cartesian mode.
 
     plot_planet isolates one orbit for display, preserving full-model residuals.
     Classical corrections refer to the local Hipparcos catalogue. Cartesian
     joint corrections refer to the selected Gaia solution at its epoch.
     """
+    if astrometric_extras and backend == 'legacy':
+        raise ValueError('ast_extras requires the native astrometry backend.')
+    if backend != 'legacy':
+        if backend != 'native':
+            raise ValueError('astrometry backend must be native or legacy.')
+        from native_absolute_astrometry import likelihood
+        return likelihood(
+            'hipp', par, vel_files, ast_files_hipp, npl, stellar_mass, times, hkl,
+            return_model=return_model, model_max=model_max, model_samp=model_samp,
+            v_rad=v_rad, astrometric_cartesian=astrometric_cartesian,
+            node_convention=node_convention, astrometric_orbit_mask=astrometric_orbit_mask,
+            other=ast_files_gaia, plot_planet=plot_planet, dynamic=dynamic,
+            step=step, tolerance=tolerance, jacobi_mode=jacobi_mode, copl_incl=copl_incl, coplanar_reference=coplanar_reference,
+        dynamical_planets=dynamical_planets, astrometric_extras=astrometric_extras,
+        )
     
 
 
@@ -675,7 +732,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
         ], dtype=float)
         sss_reference, cpo_reference, reference_epoch = reference_solution(header)
         if use_with_gaia:
-            #print("TESTTTTT",v_rad)
+            
             loglik_ast_hipp -= ex.L_hip_rigorous(
                 pl_params, correction, ast_files_hipp[slot][0], sss_hip,
                 cpo_reference, sss_reference, Sepoch=reference_epoch,
@@ -688,7 +745,7 @@ def ast_loglik_hipp(par, vel_files, ast_files_hipp, npl, stellar_mass, times,
                 v_rad=v_rad, s=0, Sepoch=ex.J1991()
             )
         else:
-            #print("TESTTTTT  2",v_rad)        
+                    
             residual_iad = standard_astrometry_iad(ast_files_hipp[slot][0], header)
             loglik_ast_hipp -= ex.L_hip(residual_iad, correction, pl_params)
 
@@ -850,8 +907,25 @@ def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
                     hkl, fit_results=False, return_model=False, model_max=0,
                     model_samp=1000, v_rad=0., plot_planet=None,
                     astrometric_cartesian=False, ast_files_hipp=None,
-                    node_convention='legacy_stellar', astrometric_orbit_mask=None):
+                    node_convention='legacy_stellar', astrometric_orbit_mask=None, backend='native', dynamic=False,
+                   step=1., tolerance=1.e-12, jacobi_mode=0, copl_incl=False,
+                   dynamical_planets=None, astrometric_extras=None, coplanar_reference=0):
     """Use L_gaia in Standard mode and perspective propagation in Cartesian mode."""
+    if astrometric_extras and backend == 'legacy':
+        raise ValueError('ast_extras requires the native astrometry backend.')
+    if backend != 'legacy':
+        if backend != 'native':
+            raise ValueError('astrometry backend must be native or legacy.')
+        from native_absolute_astrometry import likelihood
+        return likelihood(
+            'gaia', par, vel_files, ast_files_gaia, npl, stellar_mass, times, hkl,
+            return_model=return_model, model_max=model_max, model_samp=model_samp,
+            v_rad=v_rad, astrometric_cartesian=astrometric_cartesian,
+            node_convention=node_convention, astrometric_orbit_mask=astrometric_orbit_mask,
+            other=ast_files_hipp, plot_planet=plot_planet, dynamic=dynamic,
+            step=step, tolerance=tolerance, jacobi_mode=jacobi_mode, copl_incl=copl_incl, coplanar_reference=coplanar_reference,
+        dynamical_planets=dynamical_planets, astrometric_extras=astrometric_extras,
+        )
  
     loglik_ast_gaia = 0
     calc_data   = {kx: [] for kx in range(10)}
@@ -1049,7 +1123,9 @@ def ast_loglik_gaia(par, vel_files, ast_files_gaia, npl, stellar_mass, times,
  
 
 
-def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results = False , return_model = False, components=None):
+def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results=False,
+                return_model=False, components=None, epoch=None, jacobi_convention=None,
+                dynamic=True, coplanar_reference=None):
 
 
 
@@ -1101,8 +1177,17 @@ def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results
   
     #print(pl_mass)
     
-    results = ttvfast.ttvfast(planets, stellar_mass, times[0],times[1],times[2], input_flag=0)
-    result_rows = list(zip(*results['positions']))
+    if jacobi_convention is not None:
+        from shared_dynamics import classical_rows, timing_events
+        rows = classical_rows(par, len(vel_files), npl, hkl, coplanar_reference)
+        events = timing_events(rows, stellar_mass, times[0] if epoch is None else epoch,
+                               times[0], times[2], times[1], jacobi_convention, dynamic)
+        result_rows = [[body, event[0] - 1, *event[1:]]
+                       for body, table in enumerate(events) for event in table]
+    else:
+        from ttvfast_ordering import ttvfast_positions
+        results = ttvfast_positions(planets, stellar_mass, times[0], times[1], times[2])
+        result_rows = list(zip(*results['positions']))
     #result_rows_rv = list(results['rv'])
  
 
@@ -1118,6 +1203,9 @@ def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results
             continue
         else:
         
+            from timing_observations import optional_mask
+            valid_depth = optional_mask(ttv_files[x], 'depth') if ttv_files[x][-2] else None
+            valid_duration = optional_mask(ttv_files[x], 'duration') if ttv_files[x][-1] else None
             # Depth and duration terms belong only to this dataset.
             # Add them once below, without carrying earlier datasets forward.
             loglik_tdv1 = 0
@@ -1170,6 +1258,8 @@ def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results
                        
                     calc_dept.append(depth_uniform[int(ttv_files[x][0][i] -1)])
      
+                    if not valid_depth[i]:
+                        continue
                     sig2i_tdv1 = 1.0 / (ttv_files[x][7][i])**2
                     if fit_depth:loglik_tdv1 += -0.5*(np.sum(((ttv_files[x][6][i] - calc_dept[i])**2 * sig2i_tdv1 - np.log(sig2i_tdv1 / 2./ np.pi))))       
  
@@ -1178,6 +1268,8 @@ def ttvs_loglik(par,vel_files,ttv_files,npl,stellar_mass,times, hkl, fit_results
                                  
                     calc_dur.append(T14_day[int(ttv_files[x][0][i] -1)])
                     
+                    if not valid_duration[i]:
+                        continue
                     sig2i_tdv2 = 1.0 / (ttv_files[x][9][i])**2
                     if fit_duration:loglik_tdv2 += -0.5*(np.sum(((ttv_files[x][8][i] - calc_dur[i])**2 * sig2i_tdv2 - np.log(sig2i_tdv2 / 2./ np.pi))))                      
                                   
@@ -1225,6 +1317,11 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
     from transit_gp import compute_sorted, predict_original
 
+    # Older saved sessions store the dense-model sampling factor as a float.
+    tra_model_fact = int(tra_model_fact)
+    if tra_model_fact < 1:
+        raise ValueError("Transit model sampling factor must be positive.")
+
     dilution = {slot: par[index] for slot, index in opt.get('dilution_indices', {}).items()}
 
 
@@ -1264,7 +1361,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
             rows[:, 2] = eccentricity
             rows[:, 3] = omega
         if opt.get('copl_incl', False) and len(rows):
-            rows[:, 5] = rows[0, 5]
+            rows[:, 5] = rows[opt.get('coplanar_reference', 0), 5]
         # Current trial parameters define the masses. Do not reuse potentially
         # stale/sparse stored fit_results masses during a transit-only fit.
         masses, _ = mass_a_from_jacobi_el(rows, npl, stmass)
@@ -1272,11 +1369,14 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
         padding = max(rows[:, 1])/2 if npl else 1.
         last_time = max(float(np.max(t)) for t in loaded_times)
         event_end = max(last_time+padding, epoch+padding)
-        backup_events = predict_events(rows, masses/1047.5654817267318, stmass, epoch, event_end, ttv_times[1])
+        backup_events = predict_events(rows, masses/1047.5654817267318, stmass, epoch, event_end, ttv_times[1],
+                                       jacobi_convention=opt.get('jacobi_convention', 'standard'))
         backup_radius = physical_radius(stmass, opt.get('St_radius', 1.), rho if opt['rho'] else None)
     elif dynamic_transits:
         for i in range(npl):
-            t_os.append(ttvs_mod(par,vel_files,npl, stmass, [epoch,ttv_times[1],ttv_times[2]], i, hkl, fit_results=fit_results))
+            t_os.append(ttvs_mod(par,vel_files,npl, stmass, [epoch,ttv_times[1],ttv_times[2]], i, hkl, fit_results=fit_results, epoch=epoch,
+                                 jacobi_convention=opt.get('jacobi_convention', 'standard'),
+                                 coplanar_reference=opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None))
 
 
     for j in range(60):
@@ -1371,7 +1471,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         #print(i,tran_t0)
                     m[i] = batman.TransitModel(tr_params, t_)
                     tr_ind = np.where(np.logical_and(t_ >= tran_t0-0.3, t_ <= tran_t0+0.3))
-                    flux_model_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]
+                    flux_model_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]
 
 
             elif get_TTVs[0] == True:
@@ -1383,7 +1483,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
         
                     m[i] = batman.TransitModel(tr_params, t_)
                     tr_ind = np.where(np.logical_and(t_ >= tran_t0-0.3, t_ <= tran_t0+0.3))
-                    flux_model_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]    
+                    flux_model_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]    
             else:
                 m[i] = batman.TransitModel(tr_params, t_)
                 flux_model_ = flux_model_ * m[i].light_curve(tr_params) 
@@ -1594,7 +1694,10 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         flux_model_rich_ *= event_light_curve(t_rich_, backup_events[i], tr_params.rp,
                             backup_radius, tr_params.limb_dark, tr_params.u)
                         continue
-                    t_os = ttvs_mod(par,vel_files,npl, stmass, [epoch,ttv_times[1],max(t_rich_)], i,hkl, fit_results=fit_results)
+                    t_os = ttvs_mod(par,vel_files,npl, stmass, [epoch,ttv_times[1],max(t_rich_)], i,hkl,
+                                     fit_results=fit_results, epoch=epoch,
+                                     jacobi_convention=opt.get('jacobi_convention', 'standard'),
+                                     coplanar_reference=opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None)
         
                     for tran_t0 in t_os[1]:
                         tr_params.t0  = float(tran_t0)
@@ -1602,7 +1705,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
                         
                         m[i] = batman.TransitModel(tr_params, t_rich_)
                         tr_ind = np.where(np.logical_and(t_rich_ >= tran_t0-0.3, t_rich_ <= tran_t0+0.3))
-                        flux_model_rich_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]
+                        flux_model_rich_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]
                         
                 elif get_TTVs[0] == True:
                     
@@ -1613,7 +1716,7 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
                         m[i] = batman.TransitModel(tr_params, t_rich_)
                         tr_ind = np.where(np.logical_and(t_rich_ >= tran_t0-0.3, t_rich_ <= tran_t0+0.3))
-                        flux_model_rich_[tr_ind] = m[i].light_curve(tr_params)[tr_ind]  
+                        flux_model_rich_[tr_ind] *= m[i].light_curve(tr_params)[tr_ind]  
                         
                 else:
                     m[i] = batman.TransitModel(tr_params, t_rich_)
@@ -1621,29 +1724,17 @@ def transit_loglik(program, tr_files,vel_files,tr_params,tr_model,par,rv_gp_npar
 
 
 
-            if chord_transits:
-                # Apply the same baseline reference as the observation-time
-                # model; dense samples extend beyond the first observation.
-                if tr_files[j][10]:
-                    order = np.argsort(t_all_, kind='stable')
-                    covariate = np.interp(t_rich_, np.asarray(t_all_)[order],
-                                          np.asarray(tr_files[j][3])[order])
-                else:
-                    covariate = t_rich_-t_all_[0]
-                linear = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l]
-                quadratic = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l]
-                flux_model_rich_ += linear*covariate + quadratic*covariate**2
+            # Apply the same baseline reference as the observation-time
+            # model; dense samples extend beyond the first observation.
+            if tr_files[j][10]:
+                order = np.argsort(t_all_, kind='stable')
+                covariate = np.interp(t_rich_, np.asarray(t_all_)[order],
+                                      np.asarray(tr_files[j][3])[order])
             else:
-                if tr_files[j][10] == True:
-                    flux_model_rich_ = get_airmass_model(t_rich_,flux_model_rich_,0.0,
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l],
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l])           
-                else:
-                    flux_model_rich_ = get_quad_model(t_rich_,flux_model_rich_,0.0,
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l],
-                                                            par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l])
-
-
+                covariate = t_rich_-t_all_[0]
+            linear = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*2 + tra_gp_npar + l]
+            quadratic = par[len(vel_files)*2 +7*npl + 2 + rv_gp_npar + 3*npl + N_transit_files*3 + tra_gp_npar + l]
+            flux_model_rich_ += linear*covariate + quadratic*covariate**2
 
             flux_model_rich_ = flux_model_rich_*dilution.get(j, tr_files[j][8]) + (1.0 - dilution.get(j, tr_files[j][8])) 
 
@@ -1911,7 +2002,8 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
                      rv_model_npoints=npoints, rv_model_max=model_max, rv_model_min=model_min,
                      rv_gr_flag=int(gr_flag), stellar_mass=stmass,
                      ndset=None, ndata=None, nplanet=None,
-                     dyn_planets=dyn_planets,coplar_inc=int(copl_incl),jit_flag = int(jit_flag))
+                     dyn_planets=dyn_planets,coplar_inc=int(copl_incl),jit_flag = int(jit_flag),
+                     coplanar_reference=opt.get("coplanar_reference", 0) if rv_mode == "dyn" else None)
 
         try:
             status = rvmod.run_amoeba(rv_mode)
@@ -1920,13 +2012,25 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
         if status != 1 or not np.isfinite(rvmod.loglik):
             return -np.inf
 
+        if rv_mode == 'dyn' and (opt.get('TTV') or rtg[2]
+                                 or opt.get('jacobi_convention') == 'ttvfast'):
+            from shared_dynamics import classical_rows, synchronize_rv
+            rows = classical_rows(par, len(vel_files), npl, hkl,
+                                  opt.get('coplanar_reference', 0) if copl_incl else None)
+            slots = opt.get('dataset_slots', range(len(vel_files)))
+            jitters = {slot: par[len(vel_files) + (0 if jit_flag else j)]
+                       for j, slot in enumerate(slots)}
+            synchronize_rv(rvmod, rows, jitters,
+                           par[2 * len(vel_files) + 7 * npl:2 * len(vel_files) + 7 * npl + 2],
+                           stmass, epoch, dt / 86400., eps,
+                           opt.get('jacobi_convention', 'standard'), dyn_planets)
         rv_loglik = float(rvmod.loglik)
         from magnetic_cycle import mean as cycle_mean, independent_activity
         cycle = opt.get('magnetic_cycle')
         rv_residual = rvmod.o_c-cycle_mean(cycle, par, rvmod.jd)
         if cycle and not rtg[1]:
             slots = opt.get('dataset_slots', np.arange(len(vel_files)))
-            jitters = {slot:par[len(vel_files)+j] for j,slot in enumerate(slots)}
+            jitters = {slot:par[len(vel_files)+(0 if jit_flag else j)] for j,slot in enumerate(slots)}
             variance = np.array([err**2+jitters[int(slot)]**2 for err,slot in zip(rvmod.rv_err,rvmod.idset)])
             rv_loglik = -.5*float(np.sum(rv_residual**2/variance+np.log(2*np.pi*variance)))
          
@@ -1963,7 +2067,7 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
             dataset_slots = opt.get("dataset_slots", np.arange(len(vel_files)))
             if len(dataset_slots) != len(vel_files) or len(set(dataset_slots)) != len(vel_files):
                 raise ValueError("RV dataset slots do not match the packed parameters")
-            jitter_by_slot = {slot: par[len(vel_files) + j]
+            jitter_by_slot = {slot: par[len(vel_files) + (0 if jit_flag else j)]
                               for j, slot in enumerate(dataset_slots)}
             errors_with_jitt = np.array([
                 np.sqrt(err**2 + jitter_by_slot[int(slot)]**2)
@@ -2013,6 +2117,14 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
                 astrometric_cartesian=opt.get("astrometric_cartesian", False),
                 node_convention=opt.get("astrometric_node_convention", "legacy_stellar"),
                 astrometric_orbit_mask=opt.get("astrometric_orbit_mask"),
+                astrometric_extras=opt.get("astrometric_extras"),
+                backend=opt.get("astrometry_backend", "native"),
+                copl_incl=opt.get("astrometry_native_options", {}).get("copl_incl", False),
+                coplanar_reference=opt.get("coplanar_reference", 0),
+                jacobi_mode=opt.get("astrometry_native_options", {}).get("jacobi_mode", 0),
+                dynamical_planets=opt.get("astrometry_native_options", {}).get("dynamical_planets"),
+                dynamic=bool(opt.get("relative_astrometry_dynamic", False)),
+                step=opt.get("dt", 86400.) / 86400., tolerance=opt.get("eps", 1.e-12),
             )
 
     if opt.get('AST') and opt.get('use_ast_imaging'):
@@ -2035,38 +2147,24 @@ def model_loglik(p, program, par, flags, npl, vel_files, tr_files, tr_model, tr_
 
     if(opt["TTV"]):
         if(rtg[0])==False:
-            ttv_loglik = ttvs_loglik(par,vel_files,ttv_files,npl,stmass,ttv_times,hkl,fit_results=False, return_model = False,components=opt.get("TTV_fit_components"))
+            ttv_loglik = ttvs_loglik(par,vel_files,ttv_files,npl,stmass,ttv_times,hkl,fit_results=False, return_model = False,components=opt.get("TTV_fit_components"), epoch=epoch,
+                jacobi_convention=opt.get('jacobi_convention', 'standard'),
+                dynamic=bool(opt.get('relative_astrometry_dynamic', False)),
+                coplanar_reference=opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None)
         else:
-            ttv_loglik = ttvs_loglik(par,vel_files,ttv_files,npl,stmass,ttv_times,hkl,fit_results=rvmod, return_model = False,components=opt.get("TTV_fit_components"))
+            ttv_loglik = ttvs_loglik(par,vel_files,ttv_files,npl,stmass,ttv_times,hkl,fit_results=rvmod, return_model = False,components=opt.get("TTV_fit_components"), epoch=epoch,
+                jacobi_convention=opt.get('jacobi_convention', 'standard'),
+                dynamic=bool(opt.get('relative_astrometry_dynamic', False)),
+                coplanar_reference=opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None)
  
-    if opt["AMD_stab"] == True and npl >=2:
-               
-        for i in range(npl - 1):
+    if opt["AMD_stab"] and npl >= 2:
+        from amd_penalty import penalized_loglik
+        from shared_dynamics import classical_rows
 
-            pl_mass_in,ap_in = mass_a_from_Kepler_fit([par[len(vel_files)*2 + 7*i],
-                                par[len(vel_files)*2 +7*i+1],
-                                par[len(vel_files)*2 +7*i+2],
-                                par[len(vel_files)*2 +7*i+3],
-                                par[len(vel_files)*2 +7*i+4]],1,stmass) ##################TB FIXED! 
-
-            pl_mass_out,ap_out = mass_a_from_Kepler_fit([par[len(vel_files)*2 + 7*(i+1)],
-                                par[len(vel_files)*2 +7*(i+1)+1],
-                                par[len(vel_files)*2 +7*(i+1)+2],
-                                par[len(vel_files)*2 +7*(i+1)+3],
-                                par[len(vel_files)*2 +7*(i+1)+4]],1,stmass) ##################TB FIXED! 
-
-            alpha    = ap_in/ap_out
-            gamma    = pl_mass_in/pl_mass_out
-            epsilon  = (pl_mass_in + pl_mass_out)/(stmass*1047.5654817267318)
-
-            AMD = gamma*np.sqrt(alpha)*(1.-np.sqrt(1.- par[len(vel_files)*2 +7*i+2]**2)) + 1.- np.sqrt(1.- par[len(vel_files)*2 + 7*(i+1) +2]**2)
-
-            AMD_Hill = gamma*np.sqrt(alpha) + 1. - (1.+gamma)**1.5 * np.sqrt(alpha/(gamma+alpha) * (1.+(3.**(4./3.)*epsilon**(2./3.)*gamma)/((1.+gamma)**2)))
- 
-            if AMD >= AMD_Hill:
-                return (rv_loglik + tr_loglik + ttv_loglik  + astr_loglik)* 2.0*np.exp(1.0 - AMD_Hill/AMD)
- 
-
+        reference = opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None
+        rows = classical_rows(par, len(vel_files), npl, hkl, reference)
+        total = rv_loglik + tr_loglik + ttv_loglik + astr_loglik
+        return penalized_loglik(total, rows, stmass)
 
     if rtg[0]:
         del rvmod
@@ -2350,7 +2448,7 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
     obj.prepare_for_mcmc(rtg = rtg)
     pp = obj.par_for_mcmc
     ee = obj.e_for_mcmc 
-    bb = np.array(obj.b_for_mcmc, dtype=float)
+    bb = np.asarray(obj.b_for_mcmc, dtype=float).reshape(-1, 2)
     pr_nr = np.array(obj.nr_pr_for_mcmc)
     jeff_nr = np.array(obj.jeff_pr_for_mcmc)
 
@@ -2385,6 +2483,8 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
            "dt":obj.time_step_model*86400.0,
            "when_to_kill":when_to_kill,
            "copl_incl":obj.copl_incl,
+           "jacobi_convention":session_jacobi_convention(obj),
+           "coplanar_reference":reference_index(obj),
            "jit_flag":obj.jit_flag,
            "hkl":obj.hkl,
            "rho":obj.rho, 
@@ -2410,6 +2510,8 @@ def run_SciPyOp(obj,   threads=1,  kernel_id=-1,  save_means=False, fileoutput=F
            "relative_astrometry_dynamic":obj.mod_dynamical,
            "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
            "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometry_backend":getattr(obj, "astrometry_backend", "native"),
+           "astrometric_extras":getattr(obj, "ast_extras", None),
            "astrometric_orbit_mask":orbit_mask(obj, obj.mcmc_planet_slots),
            "astrometric_node_convention":ensure_orbit_convention(obj),
            "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
@@ -2683,7 +2785,7 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
     for i, slot in enumerate(dataset_slots):
 
         obj.rvoff[slot] = par[i]
-        obj.jitt[slot] = par[i+ len(vel_files)]
+        obj.jitt[slot] = par[(0 if opt.get("jit_flag") else i) + len(vel_files)]
 
 
 #        if obj.copl_incl == True:
@@ -3010,7 +3112,10 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
  
         # Use the fitted vector; obj.parameters still holds the pre-fit snapshot.
         ttv_loglik = ttvs_loglik(par,vel_files, obj.ttv_data_sets,obj.npl,obj.params.stellar_mass,obj.ttv_times,obj.hkl,
-                                 fit_results=obj.fit_results, return_model = False,components=opt.get("TTV_fit_components"))
+                                 fit_results=obj.fit_results, return_model = False,components=opt.get("TTV_fit_components"), epoch=epoch,
+                jacobi_convention=opt.get('jacobi_convention', 'standard'),
+                dynamic=bool(opt.get('relative_astrometry_dynamic', False)),
+                coplanar_reference=opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None)
         #print(obj.fit_results.mass, obj.ttv_times, obj.parameters, obj.loglik, ttv_loglik)
 
 
@@ -3037,6 +3142,12 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
                 astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
                 node_convention=ensure_orbit_convention(obj),
                 astrometric_orbit_mask=orbit_mask(obj, obj.mcmc_planet_slots),
+                astrometric_extras=getattr(obj, "ast_extras", None),
+                backend=getattr(obj, "astrometry_backend", "native"), dynamic=obj.mod_dynamical,
+                copl_incl=obj.copl_incl, coplanar_reference=reference_index(obj),
+                jacobi_mode=opt.get("astrometry_native_options", {}).get("jacobi_mode", 0),
+                dynamical_planets=opt.get("astrometry_native_options", {}).get("dynamical_planets"),
+                step=obj.time_step_model, tolerance=obj.dyn_model_accuracy * 1.e-13,
             )
 
         if getattr(obj, 'use_ast_imaging', False):
@@ -3060,7 +3171,10 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
 
 
     elif obj.type_fit["RV"] == False and obj.type_fit["Transit"] == False and obj.type_fit["TTV"] == True:
-        ttv_loglik = ttvs_loglik(par,vel_files,obj.ttv_data_sets,npl,stmass,obj.ttv_times,obj.hkl,fit_results=False, return_model = False,components=opt.get("TTV_fit_components"))
+        ttv_loglik = ttvs_loglik(par,vel_files,obj.ttv_data_sets,npl,stmass,obj.ttv_times,obj.hkl,fit_results=False, return_model = False,components=opt.get("TTV_fit_components"), epoch=epoch,
+                jacobi_convention=opt.get('jacobi_convention', 'standard'),
+                dynamic=bool(opt.get('relative_astrometry_dynamic', False)),
+                coplanar_reference=opt.get('coplanar_reference', 0) if opt.get('copl_incl') else None)
         obj.loglik     =  ttv_loglik
 
 
@@ -3077,6 +3191,12 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
                 astrometric_cartesian=getattr(obj, "astrometric_cartesian", False),
                 node_convention=ensure_orbit_convention(obj),
                 astrometric_orbit_mask=orbit_mask(obj, obj.mcmc_planet_slots),
+                astrometric_extras=getattr(obj, "ast_extras", None),
+                backend=getattr(obj, "astrometry_backend", "native"), dynamic=obj.mod_dynamical,
+                copl_incl=obj.copl_incl, coplanar_reference=reference_index(obj),
+                jacobi_mode=opt.get("astrometry_native_options", {}).get("jacobi_mode", 0),
+                dynamical_planets=opt.get("astrometry_native_options", {}).get("dynamical_planets"),
+                step=obj.time_step_model, tolerance=obj.dyn_model_accuracy * 1.e-13,
             )
 
         if getattr(obj, 'use_ast_imaging', False):
@@ -3127,7 +3247,7 @@ def return_results(obj, pp, ee, par,flags, npl,vel_files, tr_files, tr_model, tr
     for i, slot in enumerate(dataset_slots):
 
         obj.rvoff_err[slot] = e_par[i]
-        obj.jitt_err[slot] = e_par[i+ len(vel_files)]
+        obj.jitt_err[slot] = e_par[(0 if opt.get("jit_flag") else i) + len(vel_files)]
 
 
 #        if obj.copl_incl == True:
@@ -3289,9 +3409,13 @@ def lnprior(p,b,priors):
 
 
 def jeffereys_prior(p,b):
-
-    loglik =   np.log( 1.0/  ( p*(np.log(b[1]) - np.log(b[0]) )) )
-    return loglik
+    """Normalized log-uniform density on its finite positive support."""
+    lower, upper = b[:2]
+    if not np.isfinite([p, lower, upper]).all():
+        return -np.inf
+    if lower <= 0 or upper <= lower or p < lower or p > upper:
+        return -np.inf
+    return -np.log(p) - np.log(np.log(upper) - np.log(lower))
 
 def normalprior(p,b):
     if not np.isfinite(b[1]) or b[1] <= 0:
@@ -3417,7 +3541,7 @@ def run_nestsamp(obj, **kwargs):
     obj.prepare_for_mcmc(rtg = rtg)
     pp = obj.par_for_mcmc
     ee = obj.e_for_mcmc
-    bb = np.array(obj.b_for_mcmc, dtype=float)
+    bb = np.asarray(obj.b_for_mcmc, dtype=float).reshape(-1, 2)
     pr_nr = np.array(obj.nr_pr_for_mcmc)
     jeff_nr = np.array(obj.jeff_pr_for_mcmc)
 
@@ -3444,6 +3568,8 @@ def run_nestsamp(obj, **kwargs):
            "dt":obj.time_step_model*86400.0,
            "when_to_kill":when_to_kill,
            "copl_incl":obj.copl_incl,
+           "jacobi_convention":session_jacobi_convention(obj),
+           "coplanar_reference":reference_index(obj),
            "jit_flag":obj.jit_flag,
            "hkl":obj.hkl,
            "rho":obj.rho,    
@@ -3470,6 +3596,8 @@ def run_nestsamp(obj, **kwargs):
            "relative_astrometry_dynamic":obj.mod_dynamical,
            "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
            "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometry_backend":getattr(obj, "astrometry_backend", "native"),
+           "astrometric_extras":getattr(obj, "ast_extras", None),
            "astrometric_orbit_mask":orbit_mask(obj, obj.mcmc_planet_slots),
            "astrometric_node_convention":ensure_orbit_convention(obj),
            "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
@@ -3831,7 +3959,9 @@ def run_nestsamp(obj, **kwargs):
     samp_maxlnl, maxlnl = get_best_lnl_of_samples(np.asarray(sampler.results.samples, dtype=float), ln_ns, len(pp))
     obj.nest_stat["best"] = samp_maxlnl
     obj.nest_stat["mode"] = get_mode_of_samples(obj.ns_sampler.samples,len(pp))
-    obj.nest_stat["MAD"]  = get_MAD_of_samples(obj.ns_sampler.samples,len(pp))
+    obj.nest_stat["MAD"]  = get_MAD_of_samples(
+        centered_samples(obj.ns_sampler.samples, obj.f_for_mcmc,
+                         obj.ndset, obj.npl, obj.hkl, bounds=bb), len(pp))
 
 
     if (obj.ns_save_means):
@@ -3879,8 +4009,8 @@ def run_nestsamp(obj, **kwargs):
 #    obj.hack_around_rv_params()
 
 
-    if opt.get("native_context") is None and not opt.get('activity_gp') and not opt.get('magnetic_cycle') and (obj.ns_save_means or obj.ns_save_maxlnL):
-        obj.loglik = maxlnl
+    # Keep the likelihood evaluated by return_results at the adopted point.
+    # In particular, a posterior mean need not have the sample maximum lnL.
 
 
     bestfit_labels      = ["median","mean","mode","best_samp","best_gui","none","mass","semimajor","radius"]
@@ -4014,7 +4144,7 @@ def run_mcmc(obj, **kwargs):
     nwalkers = sampling_count(obj, 'mcmc', ndim)
     validate_sampling_count(nwalkers, ndim, 'mcmc')
     ee = obj.e_for_mcmc 
-    bb = np.array(obj.b_for_mcmc, dtype=float)
+    bb = np.asarray(obj.b_for_mcmc, dtype=float).reshape(-1, 2)
 
     pr_nr = np.array(obj.nr_pr_for_mcmc)
     jeff_nr = np.array(obj.jeff_pr_for_mcmc)
@@ -4042,6 +4172,8 @@ def run_mcmc(obj, **kwargs):
            "dt":obj.time_step_model*86400.0,
            "when_to_kill":when_to_kill,
            "copl_incl":obj.copl_incl,
+           "jacobi_convention":session_jacobi_convention(obj),
+           "coplanar_reference":reference_index(obj),
            "jit_flag":obj.jit_flag,
            "hkl":obj.hkl,
            "rho":obj.rho,  
@@ -4067,6 +4199,8 @@ def run_mcmc(obj, **kwargs):
            "relative_astrometry_dynamic":obj.mod_dynamical,
            "use_ast_imaging":getattr(obj, "use_ast_imaging", False),
            "use_ast_hipp_gaia":getattr(obj, "use_ast_hipp_gaia", False),
+           "astrometry_backend":getattr(obj, "astrometry_backend", "native"),
+           "astrometric_extras":getattr(obj, "ast_extras", None),
            "astrometric_orbit_mask":orbit_mask(obj, obj.mcmc_planet_slots),
            "astrometric_node_convention":ensure_orbit_convention(obj),
            "relative_astrometry_parallax":getattr(obj, "relative_astrometry_parallax", 0.),
@@ -4222,7 +4356,9 @@ def run_mcmc(obj, **kwargs):
     #obj.mcmc_stat["median"] = sampler.median
     obj.mcmc_stat["best"] = sampler.maxlnL
     obj.mcmc_stat["mode"] = get_mode_of_samples(sampler.samples,len(pp))
-    obj.mcmc_stat["MAD"]  = get_MAD_of_samples(sampler.samples,len(pp))
+    obj.mcmc_stat["MAD"]  = get_MAD_of_samples(
+        centered_samples(sampler.samples, obj.f_for_mcmc,
+                         obj.ndset, obj.npl, obj.hkl, bounds=bb), len(pp))
 
 
     # Now we will save new parameters and their errors (different + and - errors in this case). Flag save_means determines if we want to take means as new best fit parameters or stick to old ones and calculate errors with respect to that
@@ -4510,7 +4646,9 @@ class signal_fit(object):
 
         self.calculate_transit_model = True
         self.calculate_transit_events = False
-        self.native_jacobi_convention = "auto"
+        self.native_jacobi_convention = "standard"
+        self.coplanar_reference_planet = None
+        self.orbital_conventions_version = 1
         self.native_joint_propagation = "shared"
         self.transit_likelihood_backend = "auto"
         self.likelihood_backend_used = None
@@ -4773,6 +4911,8 @@ class signal_fit(object):
         self.astrometric_node_convention = 'legacy_stellar'
         self.absolute_astrometry_planets = None
         self.use_ast_hipp_gaia = False
+        self.astrometry_backend = "native"
+        self.ast_extras = None
         self.relative_astrometry_parallax = 0.
         self.use_ast_imaging   = False 
         
@@ -5230,7 +5370,7 @@ class signal_fit(object):
         self.tr_params_use = [False, False,False,False,False,False,False]
 
         self.transit_results = [0.0,0.0,0.0]
-        self.tra_model_fact = 10.0
+        self.tra_model_fact = 10
 
     def init_sciPy_minimizer(self):
 
@@ -5637,17 +5777,17 @@ class signal_fit(object):
             tdv_dur       = tdv_dur_[finite_mask]
             tdv_dur_sig   = tdv_dur_sig_[finite_mask]
 
-            # If optional columns exist but contain non-finite values in some rows,
-            # set the flags according to the final valid arrays.
+            # Keep partially missing optional columns; likelihoods mask each
+            # observable independently without discarding valid transit times.
             if has_tdv_depth:
-                good_depth = np.isfinite(tdv_depth) & np.isfinite(tdv_depth_sig)
+                good_depth = np.isfinite(tdv_depth) & np.isfinite(tdv_depth_sig) & (tdv_depth_sig > 0.)
                 if not np.any(good_depth):
                     has_tdv_depth = False
                     tdv_depth[:] = 1.0
                     tdv_depth_sig[:] = 0.1
 
             if has_tdv_dur:
-                good_dur = np.isfinite(tdv_dur) & np.isfinite(tdv_dur_sig)
+                good_dur = np.isfinite(tdv_dur) & np.isfinite(tdv_dur_sig) & (tdv_dur_sig > 0.)
                 if not np.any(good_dur):
                     has_tdv_dur = False
                     tdv_dur[:] = 0.0
@@ -6061,8 +6201,11 @@ class signal_fit(object):
                         tra_data_sig  = dd['SAP_FLUX_ERR'][np.isfinite(dd['TIME']) & np.isfinite(dd['SAP_FLUX']) & np.isfinite(dd['SAP_FLUX_ERR'])]
     
                     print("Kepler/K2 or other telescope light curve detected.")
-                    
-                    tra_JD = tra_JD + 2457000.0
+
+                    # Kepler/K2 TIME is BKJD; honor custom FITS reference epochs.
+                    reference = float(sc[1].header.get('BJDREFI', 2454833))
+                    reference += float(sc[1].header.get('BJDREFF', 0.0))
+                    tra_JD = tra_JD + reference
                     tra_airmass_ = np.zeros(len(tra_JD))
 
 
@@ -6430,6 +6573,8 @@ class signal_fit(object):
         # Since parameters, use flags and errors are stored in separate objects, and the number of GP parameters can vary, it can lead to problems. To prevent them, verify things by running this function
         gpparamsnumwarnings=Warning_log([],'Verifying consistency with the number of GP parameters')
         npar=self.params.GP_params.npar
+        if len(self.param_errors.GP_params_errors) == 0:
+            self.param_errors.GP_params_errors = np.empty((0, 2))
         if(len(self.use.use_GP_params)>npar):
             gpparamsnumwarnings.update_warning_list('Too many use flags (%d flags while there are %d parameters)! Additional will be discarded.'%(len(self.use.use_GP_params),npar))
             self.use.use_GP_params=self.use.use_GP_params[:npar]
@@ -6437,11 +6582,11 @@ class signal_fit(object):
             gpparamsnumwarnings.update_warning_list('Too few use flags (%d flags while there are %d parameters)! Will assume True for remaining parameters.'%(len(self.use.use_GP_params),npar))
             self.use.use_GP_params=np.concatenate((self.use.use_GP_params,[True]*(npar-len(self.use.use_GP_params))))
         if(len(self.param_errors.GP_params_errors)>npar):
-            gpparamsnumwarnings.update_warning_list('Too many errors (%d errors while there are %d parameters)! Additional will be discarded.'%(len(self.use.use_GP_params),npar))
-            self.param_errors.GP_params_errors=self.errors.GP_params_errors[:npar]
+            gpparamsnumwarnings.update_warning_list('Too many errors (%d errors while there are %d parameters)! Additional will be discarded.'%(len(self.param_errors.GP_params_errors),npar))
+            self.param_errors.GP_params_errors=self.param_errors.GP_params_errors[:npar]
         if(len(self.param_errors.GP_params_errors)<npar):
-            gpparamsnumwarnings.update_warning_list('Too few use flags (%d errors while there are %d parameters)! Will assume [0.0,0.0] for remaining parameters.'%(len(self.use.use_GP_params),npar))
-            self.param_errors.GP_params_errors=np.concatenate((self.param_errors.GP_params_errors,np.repeat([[0.0,0.0]],npar-len(self.use.use_GP_params),axis=0)))
+            gpparamsnumwarnings.update_warning_list('Too few errors (%d errors while there are %d parameters)! Will assume [0.0,0.0] for remaining parameters.'%(len(self.param_errors.GP_params_errors),npar))
+            self.param_errors.GP_params_errors=np.concatenate((self.param_errors.GP_params_errors,np.repeat([[0.0,0.0]],npar-len(self.param_errors.GP_params_errors),axis=0)))
         gpparamsnumwarnings.print_warning_log()
         return
 
@@ -6509,11 +6654,15 @@ class signal_fit(object):
         if getattr(self, 'mass_parameterization', False):
             from mass_parameterization import vector_to_k, physical_mass_mode
             model_parameters = vector_to_k(self.parameters, self.npl, len(vel_files),
-                dict(hkl=self.hkl, copl_incl=self.copl_incl, mass_dynamical=physical_mass_mode(self)))
+                dict(hkl=self.hkl, copl_incl=self.copl_incl, mass_dynamical=physical_mass_mode(self),
+                     coplanar_reference=reference_index(self)))
         result = ttvs_loglik(model_parameters, vel_files, self.ttv_data_sets,
                             self.npl, self.params.stellar_mass, self.ttv_times,
                             self.hkl, fit_results=self.fit_results if self.rtg[0] else False,
-                            return_model=True,components=getattr(self,"ttv_fit_components",None))
+                            return_model=True,components=getattr(self,"ttv_fit_components",None), epoch=self.epoch,
+                            jacobi_convention=session_jacobi_convention(self),
+                            dynamic=self.mod_dynamical,
+                            coplanar_reference=reference_index(self) if self.copl_incl else None)
         self.ttv_results = result
         return result
 
@@ -6737,6 +6886,9 @@ class signal_fit(object):
             updates['absolute_astrometry_planets'] = tuple(
                 inverse[number - 1] + 1 for number in selection)
 
+        reference = getattr(self, 'coplanar_reference_planet', None)
+        if reference in inverse:
+            updates['coplanar_reference_planet'] = inverse[reference]
         # Commit only after constructing every reordered field successfully.
         self.__dict__.update(updates)
         self.npl = len(active)
@@ -7062,8 +7214,24 @@ class signal_fit(object):
             raise ValueError('Fortran minimizer stages require RV fitting without a GP')
         if not options.get('outputfiles', [1, 1, 1])[1]:
             raise ValueError('Fortran minimizer stages require fitted parameter output')
+        shared_rv_convention = self.mod_dynamical and (
+            self.copl_incl or session_jacobi_convention(self) == 'ttvfast')
+        if (options.get('minimize_fortran', True) and shared_rv_convention
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
+            from native_joint_fit import unsupported_reason
+            if unsupported_reason(self) is None:
+                self.fit_native(None)
+                self.flag = 1
+                return self.flag if return_flag else None
         if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
+            from native_absolute_astrometry import backend
+            if backend(self) == 'native':
+                from native_joint_fit import unsupported_reason
+                if unsupported_reason(self) is None:
+                    self.fit_native(None)
+                    self.flag = 1
+                    return self.flag if return_flag else None
             run_SciPyOp(self)
             self.flag = 0 if self.bound_error else 1
             return self.flag if return_flag else None
@@ -7159,8 +7327,24 @@ class signal_fit(object):
             run_SciPyOp(self, kernel_id=kernel_id, evaluate_only=amoeba_starts == 0)
             self.flag = 0 if self.bound_error else 1
             return self.flag if return_flag else None
+        shared_rv_convention = self.mod_dynamical and (
+            self.copl_incl or session_jacobi_convention(self) == 'ttvfast')
+        if (minimize_fortran and shared_rv_convention
+                and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
+            from native_joint_fit import unsupported_reason
+            if unsupported_reason(self) is None:
+                self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
+                self.flag = 1
+                return self.flag if return_flag else None
         if (self.type_fit.get('AST') and self.use_ast_hipp_gaia
                 and not getattr(self, '_magnetic_cycle_orbital_refresh', False)):
+            from native_absolute_astrometry import backend
+            if minimize_fortran and backend(self) == 'native':
+                from native_joint_fit import unsupported_reason
+                if unsupported_reason(self) is None:
+                    self.fit_native('evaluate' if amoeba_starts == 0 else ('Simplex' if minimize_loglik else 'LM'))
+                    self.flag = 1
+                    return self.flag if return_flag else None
             run_SciPyOp(self, evaluate_only=amoeba_starts == 0)
             self.flag = 0 if self.bound_error else 1
             return self.flag if return_flag else None
@@ -7315,6 +7499,7 @@ class signal_fit(object):
                          rv_gr_flag=int(self.gr_flag), stellar_mass=self.params.stellar_mass,
                          ndset=self.ndset, ndata=None, nplanet=None,
                          dyn_planets=dyn_planets,coplar_inc=int(self.copl_incl),jit_flag = int(self.jit_flag),
+                         coplanar_reference=reference_index(self) if self.mod_dynamical else None,
                          optimizer_options=option_vector(self, 'simplex' if minimize_loglik else 'lm'),
                          fit_constraints=session_constraints(self))
 
@@ -7465,8 +7650,16 @@ class signal_fit(object):
 
 
 #### prep. #########
+    def __setstate__(self, state):
+        """Restore saved conventions before template defaults are applied."""
+        self.__dict__.update(state)
+        from orbital_conventions import migrate_loaded
+        migrate_loaded(self)
+
     def prepare_for_mcmc(self, rtg=[True,False,False,False], customdatasetlabels=[]):
         '''Prepare bounds and par array needed for the MCMC'''
+        from orbital_conventions import ensure_settings
+        ensure_settings(self)
         from absolute_astrometry import ensure_dataset_selection
         ensure_dataset_selection(self)
         ensure_orbit_convention(self)
@@ -7575,7 +7768,8 @@ class signal_fit(object):
                 else:
                     flag.append(self.M0_use[i])
 
-            flag.append(self.i_use[i])
+            flag.append(self.i_use[i] and (not (self.mod_dynamical and self.copl_incl)
+                                         or i == reference_slot(self)))
 
             if rtg == [False,False,True,True] and not (getattr(self, 'mass_parameterization', False) and self.mod_dynamical):
                 flag.append(False) #
@@ -8101,13 +8295,19 @@ class signal_fit(object):
         self.f_for_mcmc = np.array(self.f_for_mcmc)
         self.e_for_mcmc = np.array(self.e_for_mcmc)
         self.b_for_mcmc = np.array(self.b_for_mcmc)
-        self.nr_pr_for_mcmc = np.array(self.nr_pr_for_mcmc)
-        self.jeff_pr_for_mcmc = np.array(self.jeff_pr_for_mcmc)
+        self.nr_pr_for_mcmc = np.asarray(self.nr_pr_for_mcmc, dtype=float).reshape(-1, 3)
+        self.jeff_pr_for_mcmc = np.asarray(self.jeff_pr_for_mcmc, dtype=float).reshape(-1, 3)
 
         from mix_priors import prepare as prepare_mix_priors
         prepare_mix_priors(self)
         from angular_priors import prepare as prepare_angular_priors
         prepare_angular_priors(self)
+
+        # Validate prior-family conflicts before narrowing the free bounds.
+        from rv_fit_constraints import jeffreys_bounds
+        for index, prior in enumerate(self.jeff_pr_for_mcmc):
+            self.b_for_mcmc[index] = jeffreys_bounds(
+                self.b_for_mcmc[index], prior, self.e_for_mcmc[index])
 
         preparingwarnings.print_warning_log()
         return

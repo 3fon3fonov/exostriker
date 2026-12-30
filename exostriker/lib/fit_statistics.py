@@ -287,20 +287,31 @@ def collect_fit_statistics(fit, backend):
         common = (prepared.parameters, vel_files)
         model_fit = prepared.fit_results if fit.type_fit.get('RV', False) else False
         if 'TTV' in active:
+            import numpy as np
             try:
+                from orbital_conventions import resolve_jacobi, reference_index
                 datasets = prepared.ttv_data_sets
+                from RV_mod.functions import ttv_component_selection
+                selection = getattr(prepared, 'ttv_fit_components', None)
+                use_times, use_duration, use_depth = ttv_component_selection(selection)
                 errors = []
                 for dataset in datasets.values() if isinstance(datasets, dict) else datasets:
                     if not len(dataset) or not dataset[4]:
                         continue
-                    errors.extend(dataset[2])
-                    if dataset[-2]:
-                        errors.extend(dataset[7])
-                    if dataset[-1]:
-                        errors.extend(dataset[9])
+                    if use_times:
+                        errors.extend(dataset[2])
+                    from timing_observations import optional_mask
+                    if dataset[-2] and use_depth:
+                        errors.extend(np.asarray(dataset[7])[optional_mask(dataset, 'depth')])
+                    if dataset[-1] and use_duration:
+                        errors.extend(np.asarray(dataset[9])[optional_mask(dataset, 'duration')])
                 loglik = backend.ttvs_loglik(*common, datasets, prepared.npl,
                     prepared.params.stellar_mass, prepared.ttv_times, prepared.hkl,
-                    fit_results=model_fit, return_model=False)
+                    fit_results=model_fit, return_model=False, components=selection,
+                    epoch=prepared.epoch,
+                    jacobi_convention=resolve_jacobi(prepared),
+                    dynamic=getattr(prepared, 'mod_dynamical', False),
+                    coplanar_reference=reference_index(prepared) if getattr(prepared, 'copl_incl', False) else None)
                 rows['TTV'] = gaussian_statistics(loglik, errors)
                 notes.append('TTV N includes enabled depth and duration measurements, if present.')
             except Exception as error:
@@ -311,7 +322,8 @@ def collect_fit_statistics(fit, backend):
             try:
                 errors, loglik = [], 0.0
                 ast_times = list(prepared.ast_times)
-                if name == 'Relative astrometry':
+                if (name == 'Relative astrometry' or getattr(prepared, 'use_ast_imaging', False)
+                        or getattr(prepared, 'astrometry_backend', 'native') == 'native'):
                     from model_epoch import imaging_epoch
                     ast_times[0] = imaging_epoch(prepared.epoch, prepared.ast_times)
                 # These are the along-scan components used by model_loglik.
@@ -323,13 +335,31 @@ def collect_fit_statistics(fit, backend):
                     datasets = getattr(prepared, attribute)
                     if not any(len(dataset) and dataset[2] for dataset in datasets_values(datasets)):
                         continue
+                    extras = getattr(prepared, 'ast_extras', None) or {}
+                    mission = 'hip' if attribute == 'ast_data_sets_hipp' else 'gaia'
+                    noise = (extras.get('noise') or {}).get(mission)
                     for dataset in datasets.values() if isinstance(datasets, dict) else datasets:
                         if len(dataset) and dataset[2]:
-                            errors.extend(dataset[0][-1])
+                            uncertainty = dataset[0][-1]
+                            if noise:
+                                from astrometric_extras import normalization_errors
+                                from native_absolute_astrometry import timestamps
+                                dates = timestamps(dataset[0], 'hipp' if mission == 'hip' else 'gaia')
+                                uncertainty = normalization_errors(uncertainty, dates, noise)
+                            errors.extend(uncertainty)
+                    if (extras.get('acceleration') or {}).get('mode') == 'marginal':
+                        notes.append(
+                            'Astrometric marginal lnL includes the shared acceleration '
+                            'prior volume once; derived chi² includes that term.'
+                        )
+                    from native_absolute_astrometry import session_options
+                    from absolute_astrometry import orbit_mask
                     velocity_options = {
                         'node_convention': ensure_orbit_convention(prepared),
                         'v_rad': getattr(prepared, 'ast_radial_velocity', 0.0),
                         'astrometric_cartesian': getattr(prepared, 'astrometric_cartesian', False),
+                        **session_options(prepared),
+                        'astrometric_orbit_mask': orbit_mask(prepared, getattr(prepared, 'mcmc_planet_slots', None)),
                     }
                     if attribute == 'ast_data_sets_hipp':
                         velocity_options['ast_files_gaia'] = prepared.ast_data_sets_gaia

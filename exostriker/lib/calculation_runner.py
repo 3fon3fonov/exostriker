@@ -19,14 +19,22 @@ def main():
         command = sys.stdin.buffer.readline()
         if not command:
             return
-        os.chdir(json.loads(command)['cwd'])
+        command = json.loads(command)
+        os.chdir(command['cwd'])
+        os.environ['EXOSTRIKER_MASTER_DEADLINE'] = str(command.get('master_deadline', 0.0))
         request, response = folder / 'request.dill', folder / 'response.dill'
     else:
         request, response = map(Path, sys.argv[1:])
+    os.environ['EXOSTRIKER_STAGE_DEADLINE_PATH'] = str(request.parent / 'stage_deadline.json')
     try:
         with request.open('rb') as stream:
             fit, operation, options = job_serialization.load(stream)
-        result = ('result', calculate(fit, operation, options))
+        fitted = calculate(fit, operation, options)
+        if operation in ('optimize', 'native_joint', 'scipy', 'mcmc', 'nested'):
+            if not getattr(fitted, 'bound_error', False):
+                from astrometry_plot_results import prepare_results
+                prepare_results(fitted)
+        result = ('result', fitted)
     except BaseException as exc:
         # Keep technical details in Stdout/Stderr, while the GUI dialog shows
         # only the actionable problem rather than internal paths and frames.

@@ -30,7 +30,7 @@ def physical_radius(stellar_mass, stellar_radius=1., rho_star=None):
     return radius
 
 
-def predict_events(planets, masses, stellar_mass, epoch, end, step):
+def predict_events(planets, masses, stellar_mass, epoch, end, step, jacobi_convention=None):
     """Return (number, t0 JD, rsky AU, vsky AU/day), original planet order.
 
     TTVFast evolves relative times to avoid secular rounding of absolute JD.
@@ -48,6 +48,9 @@ def predict_events(planets, masses, stellar_mass, epoch, end, step):
         raise ValueError('Require a finite TTVFast end time greater than epoch.')
     if not np.isfinite(step) or step<=0:raise ValueError('TTVFast step must be positive.')
     if not len(rows):return []
+    if jacobi_convention is not None:
+        from shared_dynamics import timing_events
+        return timing_events(rows, stellar_mass, epoch, epoch, end, step, jacobi_convention)
     order=np.argsort(rows[:,1],kind='stable')
     bodies=[ttvfast.models.Planet(masses[j],rows[j,1],rows[j,2],rows[j,5],rows[j,6],rows[j,3],rows[j,4]) for j in order]
     source_g=float(ttvfast.models.planets_to_params(stellar_mass,bodies)[0])

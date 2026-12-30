@@ -10,11 +10,23 @@ def validate_initial_bounds(session):
 
     try:
         session.prepare_for_mcmc(rtg=session.rtg)
-        for value, limits, label in zip(
-                session.par_for_mcmc, session.b_for_mcmc, session.e_for_mcmc):
+        for index, (value, limits, label) in enumerate(zip(
+                session.par_for_mcmc, session.b_for_mcmc, session.e_for_mcmc)):
             lower, upper = limits
             if (not np.isfinite(value) or np.isnan(lower) or np.isnan(upper)
                     or not lower <= value <= upper):
+                priors = getattr(session, 'jeff_pr_for_mcmc', [])
+                if index < len(priors):
+                    prior_lower, prior_upper, enabled = priors[index]
+                    if enabled and (value < prior_lower or value > prior_upper):
+                        raise ValueError(
+                            f'Parameter {label} = {value:g} is outside the enabled '
+                            f'Jeffreys prior support [{prior_lower:g}, {prior_upper:g}]. '
+                            'Wider hard bounds do not override this prior. '
+                            'In Limits and Priors, open the Jeffreys tab for this '
+                            'parameter and adjust its limits or disable the prior, '
+                            'or choose a starting value within its support.'
+                        )
                 raise ValueError(
                     f'Parameter {label} is initially out of bounds: '
                     f'{value:g} outside [{lower:g}, {upper:g}]. '

@@ -382,6 +382,7 @@ class Rvfit:
                   rv_ofset=None, rv_jitt=None,
                   lin_trend_in=None, quad_trend_in=None,
                   dyn_planets=None, coplar_inc=0, jit_flag=0, npl_pos=None, optimizer_options=None,
+                  coplanar_reference=None,
                   fit_constraints=None):
         """Prepare RV arrays, optionally with a snapshot from session_constraints.
 
@@ -466,7 +467,17 @@ class Rvfit:
         data_array = self.__fix_index(data_array)
 
         if nplanet != 0:
+            if coplar_inc and coplanar_reference is not None:
+                planets_param = np.array(planets_param, copy=True)
+                reference = int(coplanar_reference)
+                if not 0 <= reference < len(planets_param):
+                    raise ValueError('Invalid shared-inclination reference planet.')
+                inclination, fit_inclination = planets_param[reference, 5]
+                planets_param[:, 5, 0] = inclination
+                planets_param[:, 5, 1] = 0
             planets_param, self.to_sort = self.__sort_planets(planets_param)
+            if coplar_inc and coplanar_reference is not None:
+                planets_param[0, 5, 1] = fit_inclination
             dyn_planets = np.asarray(dyn_planets)[self.to_sort]
         else:
             self.to_sort = []
@@ -569,7 +580,11 @@ class Rvfit:
         command += ["only:", "kepfit_amoeba", "kepfit_lm", "dynfit_amoeba",
                     "dynfit_lm", "rv_capacity_check", "rv_get_status", "rv_transit_model", "rv_transit_nbody",
                     "rv_transit_model_parts", "rv_transit_nbody_parts", "rv_transit_phased_model", "rv_transit_density", "rv_transit_geometry",
-                    "timing_model", "astrometry_model", "astrometry_nbody", "transit_event_model", ":"]
+                    "timing_model", "astrometry_model", "astrometry_nbody", "transit_event_model",
+                    "absolute_astrometry_model", "relative_astrometry_model", "mixed_orbit_model", "rv_transit_event_flux",
+                    "rv_transit_nbody_ttvfast_parts", "rv_transit_geometry_ttvfast",
+                    "rv_transit_likelihood", "ttv_likelihood", "native_joint_fit", "native_joint_loglik",
+                    "joint_timing_likelihood", "joint_shared_nbody", ":"]
         # Use the running interpreter, preserve the caller's working directory,
         # and report build failures rather than continuing with a stale binary.
         subprocess.run(command, cwd=path, env=env, check=True)
@@ -624,6 +639,7 @@ class Rvfit:
         sources = [path / name for name in (
             'rvmod_for.f95', 'joint_fit.f95', 'shared_nbody.f95', 'model_only.f95',
             'rvmod.inc', 'bs.inc', 'swift_loglik_Jakub.inc')]
+        sources.append(Path(__file__))
         binary_time = (path / expected).stat().st_mtime
         if any(source.exists() and source.stat().st_mtime > binary_time for source in sources):
             self.f_compile(path=path, __version__=version)

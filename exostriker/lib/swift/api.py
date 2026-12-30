@@ -46,7 +46,7 @@ def _check_status(status):
 def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
               timeout_sec=1000.0, integrator="symba", output_step=1.0,
               use_fixed_steps=False, fixed_steps=1000, gr_step=1,
-              save_dir=None):
+              save_dir=None, initial_state=None):
     """Return energy and orbital histories as double-precision NumPy arrays.
 
     Planet rows: mass (solar masses), Jacobi a (AU), e, inclination, argument
@@ -54,7 +54,9 @@ def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
     timemax/output_step are years; timestep is days. There is no file I/O or
     subprocess during integration. save_dir optionally exports completed arrays
     to a new directory. Timeout includes waiting for the native-session lock.
-    Set timeout_sec=None to integrate without a runtime limit.
+    Set timeout_sec=None to integrate without a runtime limit. Optional
+    initial_state supplies heliocentric positions in AU and velocities in
+    AU/day; its state replaces the interpretation of the supplied elements.
 
     Energy columns: time (days), total energy, Lx, Ly, Lz. Orbit columns:
     time (days), id, a, e, i, node, omega, M, pericentre, apocentre, mass ratio.
@@ -68,6 +70,10 @@ def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
         raise ValueError("Planet parameters must be finite")
     if np.any(planets[:, :2] <= 0) or np.any((planets[:, 2] < 0) | (planets[:, 2] >= 1)):
         raise ValueError("Require positive planet masses and a, and 0 <= e < 1")
+    if initial_state is not None:
+        initial_state = np.array(initial_state, dtype=float, order='F', copy=True)
+        if initial_state.shape != (len(planets), 6) or not np.all(np.isfinite(initial_state)):
+            raise ValueError('initial_state must contain heliocentric AU and AU/day, shape (N, 6).')
     if integrator not in ("symba", "mvs", "mvs_gr"):
         raise ValueError("integrator must be symba, mvs or mvs_gr")
     values = dict(stellar_mass=stellar_mass, timemax=timemax, timestep=timestep,
@@ -117,9 +123,15 @@ def integrate(stellar_mass, planets, *, timemax=3000.0, timestep=10.0,
         if remaining <= 0:
             raise TimeoutError('SWIFT exceeded its time limit')
         mode = {'symba': 1, 'mvs': 2, 'mvs_gr': 3}[integrator]
-        _check_status(native.swift_begin(float(stellar_mass), parameters, mode,
-                      duration, float(timestep), interval,
-                      int(gr_step) if mode == 3 else 1, remaining))
+        arguments = (mode, duration, float(timestep), interval,
+                     int(gr_step) if mode == 3 else 1, remaining)
+        if initial_state is None:
+            status = native.swift_begin(float(stellar_mass), parameters, *arguments)
+        else:
+            if not hasattr(native, 'swift_begin_cartesian'):
+                raise SwiftError(f'Rebuild SWIFT for Cartesian initial states: python {BUILD}')
+            status = native.swift_begin_cartesian(float(stellar_mass), parameters, initial_state, *arguments)
+        _check_status(status)
         energy_parts = []
         orbit_parts = [[] for _ in planets]
         done = False

@@ -12,6 +12,20 @@ import numpy as np
 WIDTH = 11
 
 
+def jeffreys_bounds(bounds, prior, label='Parameter'):
+    """Intersect hard bounds with an enabled log-uniform prior's support."""
+    lower, upper = bounds
+    if prior[2]:
+        a, b = prior[:2]
+        if not np.isfinite([a, b]).all() or a <= 0 or b <= a:
+            raise ValueError(f'{label}: Jeffreys limits must satisfy 0 < a < b.')
+        lower = max(lower, a)
+        upper = min(upper, b)
+        if lower >= upper:
+            raise ValueError(f'{label}: Jeffreys support and bounds do not overlap.')
+    return [lower, upper]
+
+
 def _default_rows(shape):
     rows = np.zeros((*shape, WIDTH), dtype=float)
     rows[..., 0] = -np.inf
@@ -40,6 +54,7 @@ def _row(session, name, slot, plural=False):
         if selected:
             code, value = selected[0]
             row[8:] = [code, value[0], value[1]]
+    row[:2] = jeffreys_bounds(row[:2], row[5:8], f'{name} {slot+1}')
     return row
 
 
@@ -54,6 +69,10 @@ def session_constraints(session):
               (15, 'e_cosw'), (16, 'lamb'))
     for index, slot in enumerate(slots):
         for column, name in fields:
+            # Mass fits derive K from the orbit. Its saved limits and priors
+            # belong to the inactive K coordinate, not to the derived value.
+            if name == 'K' and getattr(session, 'mass_parameterization', False):
+                continue
             planets[index, column] = _row(session, name, slot, name == 'omega_dot')
     offsets = _default_rows((len(datasets),))
     jitters = _default_rows((len(datasets),))

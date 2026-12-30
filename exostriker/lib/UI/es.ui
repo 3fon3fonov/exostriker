@@ -130529,20 +130529,199 @@
                 </item>
                </layout>
               </item>
-              <item row="1" column="2" rowspan="2">
-               <spacer name="verticalSpacer_181">
-                <property name="orientation">
-                 <enum>Qt::Vertical</enum>
+              <item row="1" column="1" colspan="2">
+               <widget class="QGroupBox" name="ast_noise_group">
+                <property name="title">
+                 <string>Fixed astrometric noise</string>
                 </property>
-                <property name="sizeHint" stdset="0">
-                 <size>
-                  <width>20</width>
-                  <height>59</height>
-                 </size>
+                <property name="toolTip">
+                 <string>Optional Hipparcos/Gaia noise terms. These values are fixed, not optimized or sampled. Defaults preserve the reported errors.</string>
                 </property>
-               </spacer>
+                <layout class="QGridLayout" name="ast_noise_layout">
+                 <item row="0" column="0">
+                  <widget class="QLabel" name="ast_noise_label_mission">
+                   <property name="text">
+                    <string>Dataset</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>Settings apply to all loaded datasets of this mission.</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="0" column="1">
+                  <widget class="QLabel" name="ast_noise_label_scale">
+                   <property name="text">
+                    <string>Error scale λ</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>Multiply the reported measurement errors by λ. Fixed value, not fitted. Default: 1.</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="0" column="2">
+                  <widget class="QLabel" name="ast_noise_label_jitter">
+                   <property name="text">
+                    <string>Jitter s [mas]</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>Independent astrometric noise added in quadrature. Fixed value, not fitted. Default: 0 mas.</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="0" column="3">
+                  <widget class="QLabel" name="ast_noise_label_transit">
+                   <property name="text">
+                    <string>Transit sT [mas]</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>Shared Gaia transit offset. Measurements separated by at most 0.2 days form a block. Fixed value, not fitted. Default: 0 mas.</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="1" column="0">
+                  <widget class="QLabel" name="ast_noise_label_hip">
+                   <property name="text">
+                    <string>Hipparcos</string>
+                   </property>
+                   <property name="toolTip">
+                    <string />
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="1" column="1">
+                  <widget class="OptimizerDoubleSpinBox" name="ast_noise_hip_scale">
+                   <property name="toolTip">
+                    <string>Multiply formal errors by λ. Fixed, not fitted; default 1.</string>
+                   </property>
+                   <property name="decimals">
+                    <number>6</number>
+                   </property>
+                   <property name="minimum">
+                    <double>0.000001</double>
+                   </property>
+                   <property name="maximum">
+                    <double>1000000.000000</double>
+                   </property>
+                   <property name="singleStep">
+                    <double>0.1</double>
+                   </property>
+                   <property name="value">
+                    <double>1.000000</double>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="1" column="2">
+                  <widget class="OptimizerDoubleSpinBox" name="ast_noise_hip_jitter">
+                   <property name="toolTip">
+                    <string>Extra independent astrometric jitter s in mas. Fixed, not fitted; default 0.</string>
+                   </property>
+                   <property name="decimals">
+                    <number>6</number>
+                   </property>
+                   <property name="minimum">
+                    <double>0.000000</double>
+                   </property>
+                   <property name="maximum">
+                    <double>1000000.000000</double>
+                   </property>
+                   <property name="singleStep">
+                    <double>0.01</double>
+                   </property>
+                   <property name="value">
+                    <double>0.000000</double>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="1" column="3">
+                  <widget class="QLabel" name="ast_noise_hip_transit_note">
+                   <property name="text">
+                    <string>—</string>
+                   </property>
+                   <property name="toolTip">
+                    <string>The shared transit noise control applies to Gaia CCD measurements.</string>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="2" column="0" colspan="3">
+                  <widget class="QLabel" name="ast_noise_label_gaia">
+                   <property name="text">
+                    <string>Gaia</string>
+                   </property>
+                   <property name="toolTip">
+                    <string />
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="2" column="1">
+                  <widget class="OptimizerDoubleSpinBox" name="ast_noise_gaia_scale">
+                   <property name="toolTip">
+                    <string>Multiply formal errors by λ. Fixed, not fitted; default 1.</string>
+                   </property>
+                   <property name="decimals">
+                    <number>6</number>
+                   </property>
+                   <property name="minimum">
+                    <double>0.000001</double>
+                   </property>
+                   <property name="maximum">
+                    <double>1000000.000000</double>
+                   </property>
+                   <property name="singleStep">
+                    <double>0.1</double>
+                   </property>
+                   <property name="value">
+                    <double>1.000000</double>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="2" column="2">
+                  <widget class="OptimizerDoubleSpinBox" name="ast_noise_gaia_jitter">
+                   <property name="toolTip">
+                    <string>Extra independent astrometric jitter s in mas. Fixed, not fitted; default 0.</string>
+                   </property>
+                   <property name="decimals">
+                    <number>6</number>
+                   </property>
+                   <property name="minimum">
+                    <double>0.000000</double>
+                   </property>
+                   <property name="maximum">
+                    <double>1000000.000000</double>
+                   </property>
+                   <property name="singleStep">
+                    <double>0.01</double>
+                   </property>
+                   <property name="value">
+                    <double>0.000000</double>
+                   </property>
+                  </widget>
+                 </item>
+                 <item row="2" column="3">
+                  <widget class="OptimizerDoubleSpinBox" name="ast_noise_gaia_transit">
+                   <property name="toolTip">
+                    <string>Shared Gaia transit noise sT in mas. Consecutive gaps up to 0.2 days belong to one transit. Fixed, not fitted; default 0.</string>
+                   </property>
+                   <property name="decimals">
+                    <number>6</number>
+                   </property>
+                   <property name="minimum">
+                    <double>0.000000</double>
+                   </property>
+                   <property name="maximum">
+                    <double>1000000.000000</double>
+                   </property>
+                   <property name="singleStep">
+                    <double>0.01</double>
+                   </property>
+                   <property name="value">
+                    <double>0.000000</double>
+                   </property>
+                  </widget>
+                 </item>
+                </layout>
+               </widget>
               </item>
-              <item row="2" column="0">
+              <item row="2" column="0" colspan="3">
                <spacer name="verticalSpacer_180">
                 <property name="orientation">
                  <enum>Qt::Vertical</enum>

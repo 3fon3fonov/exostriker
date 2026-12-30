@@ -57,6 +57,7 @@ if not sys.warnoptions:
 
 import RV_mod as rv
 from file_dialogs import open_data_file, save_data_file
+from gp_error_display import gp_error_text
 from mass_parameterization import amplitude_root, ensure_mass_settings, sync_amplitudes, model_vector, physical_mass_mode
 
 import pyqtgraph as pg
@@ -1028,23 +1029,23 @@ Data set # %s is present, but you cannot tie it to a Data set with a larger inde
 
         if fit.gp_kernel == 'RotKernel':
             for i in range(len(self.gp_rot_errors_gui)):
-                self.gp_rot_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
+                self.gp_rot_errors_gui[i].setText(gp_error_text(fit.param_errors.GP_params_errors, i))
 
         elif fit.gp_kernel == 'SHOKernel':
             for i in range(len(self.gp_sho_errors_gui)):
-                self.gp_sho_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
+                self.gp_sho_errors_gui[i].setText(gp_error_text(fit.param_errors.GP_params_errors, i))
             
         elif fit.gp_kernel == 'Matern32':
             for i in range(len(self.gp_mat_errors_gui)):
-                self.gp_mat_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
+                self.gp_mat_errors_gui[i].setText(gp_error_text(fit.param_errors.GP_params_errors, i))
 
         elif fit.gp_kernel == 'RealTerm':
             for i in range(len(self.gp_drw_errors_gui)):
-                self.gp_drw_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
+                self.gp_drw_errors_gui[i].setText(gp_error_text(fit.param_errors.GP_params_errors, i))
 
         elif fit.gp_kernel == 'dSHOKernel':
             for i in range(len(self.gp_double_sho_errors_gui)):
-                self.gp_double_sho_errors_gui[i].setText("+/- %.3f"%max(np.abs(fit.param_errors.GP_params_errors[i])))
+                self.gp_double_sho_errors_gui[i].setText(gp_error_text(fit.param_errors.GP_params_errors, i))
 
  
         for i in range(20):
@@ -6108,7 +6109,12 @@ Polyfit coefficients:
             return
         if len(events) != len(data) or np.any(events < 0) or np.any(events >= len(model)):
             return
-        residuals = data - model[events]
+        from timing_observations import optional_mask
+        valid = optional_mask(dataset, name, shape=np.shape(times))
+        residuals = data[valid] - model[events[valid]]
+        data = data[valid]
+        errors = errors[valid]
+        times = np.asarray(times)[valid]
         for panel, values in ((top, data), (bottom, residuals)):
             panel.plot(
                 times, values, pen=None, symbol=fit.pyqt_symbols_ttv[index],
@@ -6770,7 +6776,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
         fit.prepare_for_mcmc()
         times = list(fit.ast_times)
-        if getattr(fit, 'use_ast_imaging', False):
+        if (getattr(fit, 'use_ast_imaging', False)
+                or getattr(fit, 'astrometry_backend', 'native') == 'native'):
             from model_epoch import imaging_epoch
             times[0] = imaging_epoch(fit.epoch, fit.ast_times)
  
@@ -6796,7 +6803,10 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
         # Absolute astrometry belongs to the star/system, including npl=0.
         # Legacy planet-selector fields in the dataset do not select its orbit.
-        ast_loglik = rv.ast_loglik_gaia(
+        from native_absolute_astrometry import session_options
+        from astrometry_plot_results import plot_results
+        ast_loglik = plot_results(
+            fit, 'gaia', rv.ast_loglik_gaia,
             model_vector(fit), vel_files, ast_files, fit.npl, fit.params.stellar_mass,
             times, fit.hkl, fit_results=fit.fit_results if fit.rtg[0] else False,
             return_model=True, model_max=self.ast_model_max_range.value(),
@@ -6805,6 +6815,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             astrometric_cartesian=getattr(fit, "astrometric_cartesian", False),
             node_convention=getattr(fit, 'astrometric_node_convention', 'legacy_stellar'),
             astrometric_orbit_mask=orbit_mask(fit, fit.mcmc_planet_slots),
+            **session_options(fit),
             ast_files_hipp=fit.ast_data_sets_hipp,
             plot_planet=plot_planet)
         if ast_loglik is None or np.isscalar(ast_loglik):
@@ -6893,7 +6904,20 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                 p_ast_hipp.addItem(err_)               
                 
                 
-                model_curve = p_ast_hipp.plot(model_dates, yaxis_model, pen={'color':  fit.ast_colors[-1], 'width': self.ast_model_width.value()}, enableAutoRange=True, viewRect=True )
+                if period is not None and fit.mod_dynamical:
+                    # Folded cycles have different shapes. Draw model samples
+                    # without joining unrelated epochs into a zigzag curve.
+                    model_curve = p_ast_hipp.plot(
+                        model_dates, yaxis_model, pen=None, symbol='o',
+                        symbolSize=self.ast_model_width.value() + 1.,
+                        symbolPen=None, symbolBrush=fit.ast_colors[-1],
+                        enableAutoRange=True, viewRect=True)
+                else:
+                    model_curve = p_ast_hipp.plot(
+                        model_dates, yaxis_model,
+                        pen={'color': fit.ast_colors[-1],
+                             'width': self.ast_model_width.value()},
+                        enableAutoRange=True, viewRect=True)
                  
 
             else:
@@ -7086,7 +7110,8 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
         fit.prepare_for_mcmc()
         times = list(fit.ast_times)
-        if getattr(fit, 'use_ast_imaging', False):
+        if (getattr(fit, 'use_ast_imaging', False)
+                or getattr(fit, 'astrometry_backend', 'native') == 'native'):
             from model_epoch import imaging_epoch
             times[0] = imaging_epoch(fit.epoch, fit.ast_times)
  
@@ -7112,7 +7137,10 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
 
         # Absolute astrometry belongs to the star/system, including npl=0.
         # Legacy planet-selector fields in the dataset do not select its orbit.
-        ast_loglik = rv.ast_loglik_hipp(
+        from native_absolute_astrometry import session_options
+        from astrometry_plot_results import plot_results
+        ast_loglik = plot_results(
+            fit, 'hipp', rv.ast_loglik_hipp,
             model_vector(fit), vel_files, ast_files, fit.npl, fit.params.stellar_mass,
             times, fit.hkl, fit_results=fit.fit_results if fit.rtg[0] else False,
             return_model=True, model_max=self.ast_model_max_range.value(),
@@ -7122,6 +7150,7 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
             astrometric_cartesian=getattr(fit, "astrometric_cartesian", False),
             node_convention=getattr(fit, 'astrometric_node_convention', 'legacy_stellar'),
             astrometric_orbit_mask=orbit_mask(fit, fit.mcmc_planet_slots),
+            **session_options(fit),
             plot_planet=plot_planet)
         if ast_loglik is None or np.isscalar(ast_loglik):
             return
@@ -7209,7 +7238,20 @@ There is no good fix for that at the moment.... Maybe adjust the epoch and try a
                 p_ast_hipp.addItem(err_)               
                 
                 
-                model_curve = p_ast_hipp.plot(model_dates, yaxis_model, pen={'color':  fit.ast_colors[-1], 'width': self.ast_model_width.value()}, enableAutoRange=True, viewRect=True )
+                if period is not None and fit.mod_dynamical:
+                    # Folded cycles have different shapes. Draw model samples
+                    # without joining unrelated epochs into a zigzag curve.
+                    model_curve = p_ast_hipp.plot(
+                        model_dates, yaxis_model, pen=None, symbol='o',
+                        symbolSize=self.ast_model_width.value() + 1.,
+                        symbolPen=None, symbolBrush=fit.ast_colors[-1],
+                        enableAutoRange=True, viewRect=True)
+                else:
+                    model_curve = p_ast_hipp.plot(
+                        model_dates, yaxis_model,
+                        pen={'color': fit.ast_colors[-1],
+                             'width': self.ast_model_width.value()},
+                        enableAutoRange=True, viewRect=True)
                  
 
             else:
@@ -10592,11 +10634,6 @@ Transit duration: %s d
             self.mute_buttons(trigger=True)
             return
 
-        if fit.type_fit["RV"] == True :
-            self.statusBar().showMessage('Minimizing Astrometry + RV parameters.... SciPy in action, please be patient.  ')
-        else:
-            self.statusBar().showMessage('Minimizing Astrometry parameters.... SciPy in action, please be patient. ')
-
         self.check_ast_params()
         self.set_tra_ld()
         self.check_bounds()
@@ -10609,7 +10646,8 @@ Transit duration: %s d
         if native:
             self.check_fortran_min()
         optimizer = 'Fortran' if native else 'SciPy'
-        self.statusBar().showMessage('Fitting astrometry with %s...' % optimizer)
+        action = 'Evaluating' if ff == 0 else 'Fitting'
+        self.statusBar().showMessage('%s astrometry with %s...' % (action, optimizer))
         self.start_calculation('native_joint' if native else 'scipy', {'ff': ff}, self.worker_ast_fitting_complete)
 
 
@@ -11527,7 +11565,7 @@ will be highly appreciated!
         if (getattr(self, '_calculation', None) is not None
                 or getattr(self, '_auto_fit_running', False)):
             return
-        from calculation_controls import lockable_controls
+        from calculation_controls import ControlLock, lockable_controls
         controls = self.findChildren(QtWidgets.QAbstractButton)
         controls += self.findChildren(QtWidgets.QAbstractSpinBox)
         controls += self.findChildren(QtWidgets.QComboBox)
@@ -11538,12 +11576,16 @@ will be highly appreciated!
             (control, control.isEnabledTo(control.parentWidget()))
             for control in controls if control is not self.Stop_button]
         self._auto_fit_running = True
+        self._auto_fit_control_lock = ControlLock(
+            [control for control, enabled in self._auto_fit_controls])
         for control, enabled in self._auto_fit_controls:
             control.setEnabled(False)
         try:
             self._run_auto_fit()
         finally:
             self._auto_fit_running = False
+            self._auto_fit_control_lock.release()
+            self._auto_fit_control_lock = None
             for control, enabled in self._auto_fit_controls:
                 control.setEnabled(enabled)
             self._auto_fit_controls = []
@@ -12268,7 +12310,8 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
             job['worker'].stop()
             self.Stop_button.setEnabled(False)
             self.Stop_button.setText('Stopping…')
-            self.statusBar().showMessage('Stopping calculation and its child processes…')
+            from calculation_status import update_status
+            update_status(self, 'Stopping calculation and its child processes…')
         pending = job.pop('pending_completion', None)
         if pending is not None:
             self.calculation_finished(*pending)
@@ -12279,13 +12322,17 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         # tqdm output also remains visible when the console tab is hidden.
         for line in text.replace('\r', '\n').splitlines():
             if line.startswith('SciPy Hessian'):
-                self.statusBar().showMessage(line.strip())
+                from calculation_status import update_status
+                update_status(self, line.strip())
 
     def start_calculation(self, operation, options, complete):
         global fit
         if self._calculation is not None:
             self.statusBar().showMessage('A calculation is already running')
             return False
+        # Pass the requested astrometry grid to post-fit model publication.
+        fit.ast_plot_model_max = self.ast_model_max_range.value()
+        fit.ast_plot_model_samples = self.ast_points_to_draw_model.value()
         if operation in ('optimize', 'native_joint', 'scipy', 'mcmc', 'nested'):
             from initial_fit_bounds import validate_initial_bounds
             if not validate_initial_bounds(fit):
@@ -12327,7 +12374,7 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         controls += self.findChildren(QtWidgets.QComboBox)
         controls += self.findChildren(QtWidgets.QLineEdit)
         controls += [self.menuBar()]
-        from calculation_controls import lockable_controls
+        from calculation_controls import ControlLock, lockable_controls
         controls = lockable_controls(self, controls)
         # Save each widget's own enabled state, rather than the effective
         # state inherited from its parent. In particular, a disabled spin box
@@ -12337,12 +12384,16 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
                                       and control is not getattr(self, 'comboBox_plot_mirror', None)
                                       and control is not getattr(self, 'extra_plot_cross_hair_gls', None)
                                       and control is not getattr(self, 'button_original_plot', None)]
+        self._calculation_control_lock = ControlLock(
+            [control for control, enabled in self._calculation_controls])
         for control, enabled in self._calculation_controls:
             control.setEnabled(False)
         self.Stop_button.setText('Stop')
         self.Stop_button.setEnabled(True)
         worker.signals.output.connect(self._calculation_output)
         worker.signals.finished.connect(self.calculation_finished)
+        from calculation_status import begin_status
+        self._calculation_status = begin_status(self, operation, options)
         self.threadpool.start(worker)
         return True
 
@@ -12358,6 +12409,15 @@ Also, did you setup your priors? By default, the Exo-Striker's priors are WIDELY
         if job['cancelled'] and status != 'error':
             status, payload = 'cancelled', None
         self._calculation = None
+        calculation_status = getattr(self, '_calculation_status', None)
+        if calculation_status is not None:
+            calculation_status.release()
+            self._calculation_status = None
+        self.statusBar().clearMessage()
+        control_lock = getattr(self, '_calculation_control_lock', None)
+        if control_lock is not None:
+            control_lock.release()
+            self._calculation_control_lock = None
         for control, enabled in self._calculation_controls:
             control.setEnabled(enabled)
         self._calculation_controls = []
@@ -13557,8 +13617,11 @@ Please install via 'pip install ttvfast'.
                 self.param_gui_wd[i].setEnabled(om_flag)
                 self.use_param_gui_wd[i].setEnabled(om_flag)
 
-            self.param_gui_incl[0].setEnabled(True)
-            self.use_param_gui_incl[0].setEnabled(True)
+            from orbital_conventions import reference_slot
+            reference = reference_slot(fit)
+            if reference is not None:
+                self.param_gui_incl[reference].setEnabled(True)
+                self.use_param_gui_incl[reference].setEnabled(True)
             
             
         if self.radioButton_transit_RV.isChecked() or self.radioButton_transit.isChecked():
@@ -14762,13 +14825,14 @@ Please install via 'pip install ttvfast'.
         global fit
 
         fit.use_ast_hipp_gaia = self.use_hipp_gaia_ast.isChecked()
-        fit.use_ast_imaging   = self.use_imaging_ast.isChecked() 
+        fit.use_ast_imaging   = self.use_imaging_ast.isChecked()
 
     def get_use_astrometry(self):
         global fit
 
         self.use_hipp_gaia_ast.setChecked(bool(fit.use_ast_hipp_gaia))
         self.use_imaging_ast.setChecked(bool(fit.use_ast_imaging))
+        self.astrometric_noise_controls.refresh()
 
     def set_use_tra_GP_data(self):
         """Store transit GP selections and check all loaded dataset slots."""
@@ -15046,6 +15110,8 @@ Please install via 'pip install ttvfast'.
         self.activity_gp_controls = ActivityGPControls(self, lambda: fit)
         from magnetic_cycle_controls import MagneticCycleControls
         self.magnetic_cycle_controls = MagneticCycleControls(self, lambda: fit)
+        from astrometric_noise_controls import AstrometricNoiseControls
+        self.astrometric_noise_controls = AstrometricNoiseControls(self, lambda: fit)
         self._calculation = None
         self._orbital_calculation = None
         self._corner_calculation = None

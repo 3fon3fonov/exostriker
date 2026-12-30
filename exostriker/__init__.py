@@ -1,4 +1,5 @@
-__version__ = "0.99.01"
+__version__ = "0.99.3"
+__development__ = True
 __author__ = "Trifon Trifonov"
 
 import os

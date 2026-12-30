@@ -74,7 +74,7 @@ def evaluate_likelihood(planets, times, observed, uncertainty, *, kind='transit'
 
 def _evaluate_prepared(planets,times,labels,rows,axis,masses,stellar_mass,stellar_radius,epoch,
                        laws,sets,exposure,samples,nquad,model,step,tolerance,max_steps,phase,
-                       transit_input,convention,payload):
+                       transit_input,convention,payload,dynamical_planets=None):
     observed,uncertainty,kinds,cov,base,rv_sets,trend=payload
     if not np.all(np.isfinite(exposure)) or np.any(exposure<0):
         raise ValueError('Exposure durations must be finite and nonnegative.')
@@ -90,10 +90,13 @@ def _evaluate_prepared(planets,times,labels,rows,axis,masses,stellar_mass,stella
     planet_order=np.argsort(planets[:,1],kind='stable') if model=='nbody' else np.arange(len(planets))
     physical_mass=np.zeros(9);physical_mass[:len(planets)]=masses[planet_order]
     t0=np.zeros(9);t0[:len(planets)]=transit_input[planet_order]
+    from mixed_dynamics import native_mode
+    flags = None if dynamical_planets is None else np.asarray(dynamical_planets)[planet_order]
+    mode = native_mode(model == 'nbody', flags)
     with _LOCK:
         output=_native().rv_transit_likelihood(expanded[order],(owners[order]+1).astype(np.int32),elapsed,
             labels+1,kinds+1,observed,uncertainty,cov,rows[planet_order],physical_mass,
-            float(stellar_mass),float(stellar_radius),float(epoch),int(model=='nbody'),
+            float(stellar_mass),float(stellar_radius),float(epoch),mode,
             int(convention=='ttvfast'),int(phase=='t0'),t0,laws,sets,rv_sets,base,trend,nquad,
             float(step or 1.),float(tolerance),max_steps)
     (rv,flux,data_model,residual,variance,point_loglik,by_dataset,components,loglik,chi2,

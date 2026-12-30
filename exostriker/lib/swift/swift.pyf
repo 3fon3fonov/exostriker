@@ -8,6 +8,15 @@ python module _swift_memory
       double precision dimension(nplan,7),intent(in) :: planets
       integer intent(out) :: status
     end subroutine swift_begin
+    subroutine swift_begin_cartesian(stellar_mass,planets,state,nplan,integrator,tmax,timestep,output_step,gr_step,timeout,status)
+      threadsafe
+      double precision intent(in) :: stellar_mass,tmax,timestep,output_step,timeout
+      integer intent(in) :: integrator,gr_step
+      integer intent(hide),depend(planets) :: nplan=shape(planets,0)
+      double precision dimension(nplan,7),intent(in) :: planets
+      double precision dimension(nplan,6),intent(in) :: state
+      integer intent(out) :: status
+    end subroutine swift_begin_cartesian
     subroutine swift_advance(nplan,max_steps,capacity,energy,orbits,valid,nfilled,done,status)
       threadsafe
       integer intent(in) :: nplan,max_steps,capacity

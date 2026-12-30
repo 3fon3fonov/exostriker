@@ -1,4 +1,4 @@
-"""Native bounded LM/Simplex fits of RV/LC/TTV/TDV and relative-astrometry lnL.
+"""Native bounded LM/Simplex fits of RV/LC/TTV/TDV and astrometric lnL.
 
 Python packs inputs and publishes the final result. Trial models, mass conversion,
 likelihood, optimization, and covariance are evaluated in Fortran, without callbacks.
@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import copy
 import time
 import numpy as np
+from orbital_conventions import reference_index
 from native_transit_model import _native, _LOCK, LD_LAWS, LD_COUNTS, session_jacobi_convention
 
 
@@ -18,7 +19,7 @@ class JointFitResult:
     models: np.ndarray
     variances: np.ndarray
     loglik: float
-    components: np.ndarray  # RV, LC, timing, duration, depth; optional relative astrometry
+    components: np.ndarray  # RV, LC, timing, duration, depth, imaging, Gaia, Hipparcos
     covariance: np.ndarray
     errors: np.ndarray
     diagnostics: dict
@@ -57,6 +58,7 @@ class JointFitProblem:
     has_mix_prior: bool = False
     unconstrained: tuple = ()
     angles: np.ndarray = None
+    timeout_seconds: float = 0.0
 
     def loglik(self, parameters):
         """Sampler evaluation: only a scalar crosses the Fortran boundary."""
@@ -83,7 +85,20 @@ class JointFitProblem:
         return float(value) if status == 0 and np.isfinite(value) else -np.inf
 
     def solve(self, method='LM', *, maxiter=500, tolerance=1e-7, optimizer_options=None):
-        """Run the chosen native optimizer and unpack its diagnostics."""
+        """Run one native stage under the configured model deadline."""
+        from calculation_deadline import native_stage
+        label = 'N-body model' if self.config[0] else 'Keplerian model'
+        with native_stage(self.timeout_seconds, label) as seconds:
+            return self._solve(
+                method,
+                maxiter=maxiter,
+                tolerance=tolerance,
+                optimizer_options=optimizer_options,
+                timeout_seconds=seconds,
+            )
+
+    def _solve(self, method, *, maxiter, tolerance, optimizer_options, timeout_seconds):
+        """Unpack native optimization results after a completed stage."""
 
         if self.has_mix_prior and method != 'evaluate':
             raise ValueError('Mix inclination priors require SciPy; use session.fitting() or session.fit_native() for automatic routing.')
@@ -128,7 +143,9 @@ class JointFitProblem:
             bounds = np.array([[self.initial[-1], self.initial[-1]]])
             scales = np.ones(1)
         with _LOCK:
-            call_options = {'optimizer_options': optimizer_options} if optimizer_options is not None else {}
+            call_options = {'timeout_seconds': timeout_seconds}
+            if optimizer_options is not None:
+                call_options['optimizer_options'] = optimizer_options
             if self.priors is not None and np.any(self.priors[:, [2, 5]]):
                 call_options['prior_options'] = self.priors
             if self.angles is not None and np.any(self.angles[:, 0]):
@@ -155,8 +172,8 @@ class JointFitProblem:
                 **call_options,
             )
         par, mu, var, ll, comp, cov, err, diag, event_counts, event_table, physical_rv, physical_flux, parts, mean_anomaly = out
-        if not np.any(self.meta[:, 0] >= 6):
-            comp = comp[:5]
+        if not np.any(self.meta[:, 0] >= 10):
+            comp = comp[:6] if np.any(self.meta[:, 0] >= 6) else comp[:5]
         if not len(self.free_indices):
             cov = cov[:0, :0]
             err = err[:0]
@@ -191,6 +208,7 @@ class JointFitProblem:
             backend='fortran',
             method=method,
             converged=bool(diag[0] == 0),
+            timed_out=bool(diag[0] == 4),
             fit_components=dict(zip(('timing', 'duration', 'depth'), map(bool, self.config[9:12]))),
             iterations=int(diag[1]),
             evaluations=int(diag[2]),
@@ -204,6 +222,10 @@ class JointFitProblem:
             objective='log posterior' if 'prior_options' in call_options else 'normalized Gaussian lnL; no priors',
         )
         diagnostics['covariance_code'] = int(diag[3])
+        if self.config[0] >= 2:
+            diagnostics['mixed_dynamical_mask'] = tuple(
+                bool((int(self.config[0]) - 2) & (1 << index))
+                for index in range(self.npl))
         if method == 'evaluate' or not len(self.free_indices):
             diagnostics['covariance_reason'] = 'Model evaluation does not estimate parameter errors.'
         elif diag[0] == 0 and diag[3] != 0:
@@ -276,15 +298,30 @@ def has_enabled_priors(s):
 def unsupported_reason(s):
     """Explain why this session needs a different likelihood backend."""
 
+    from orbital_conventions import ensure_settings
+    ensure_settings(s)
     from magnetic_cycle import active as cycle_active
     if cycle_active(s):
         return 'deterministic magnetic cycles (Python likelihood)'
     if not any(s.use_planet) and s.type_fit.get('TTV'):
         return 'timing fits without planets'
-    if s.type_fit.get('AST', False):
-        from relative_astrometry import enabled
-        if not enabled(s) or getattr(s, 'use_ast_hipp_gaia', False):
-            return 'absolute astrometry'
+    from native_absolute_astrometry import selected as absolute_selected, backend
+    from relative_astrometry import enabled as relative_enabled
+    if s.type_fit.get('AST') and not absolute_selected(s) and not relative_enabled(s):
+        return 'no selected astrometry'
+    if absolute_selected(s):
+        from astrometric_extras import validate
+        extras = validate(getattr(s, 'ast_extras', None)) or {}
+        if extras.get('nbody') and not s.mod_dynamical:
+            raise ValueError('ast_extras nbody requires a dynamical fit.')
+        acceleration = extras.get('acceleration') or {}
+        if acceleration.get('mode'):
+            return 'optional astrometric acceleration (Python likelihood)'
+        noise = extras.get('noise') or {}
+        if any(float(settings.get('sT', 0.)) > 0. for settings in noise.values()):
+            return 'correlated astrometric transit noise (Python likelihood)'
+    if absolute_selected(s) and backend(s) == 'legacy':
+        return 'legacy ExTRA astrometry'
     if s.rtg[1] or s.rtg[3]:
         return 'Gaussian processes'
     if s.gr_flag:
@@ -293,8 +330,12 @@ def unsupported_reason(s):
         return 'stability penalties'
     if s.get_TTVs[0]:
         return 'independent per-event transit-time shifts'
-    if bool(np.asarray(s.mixed_fit[0]).item()):
-        return 'mixed dynamical subsets'
+    from mixed_dynamics import dynamical_mask
+    if dynamical_mask(s) is not None:
+        if s.type_fit.get('Transit') or s.type_fit.get('TTV') or relative_enabled(s):
+            return 'mixed dynamics with transits, timing or relative imaging astrometry'
+        if getattr(s, 'mass_parameterization', False):
+            return 'mass parameterization with mixed dynamics'
     if any((s.omega_dot[i] != 0 or s.omega_dot_use[i] for i in np.flatnonzero(s.use_planet))):
         return 'apsidal precession'
     return None
@@ -327,7 +368,9 @@ def prepare(
     nf = len(initial)
     from relative_astrometry import enabled as relative_enabled, pack_observations
     hasast = relative_enabled(s)
-    pv = np.zeros(10 * n + 684 + 2 * int(hasast))
+    from native_absolute_astrometry import selected as absolute_selected
+    hasabsolute = absolute_selected(s)
+    pv = np.zeros(10 * n + 684 + 2 * int(hasast or hasabsolute) + 6 * int(hasabsolute))
     mapping = np.zeros(len(pv), np.int32)
     scales = np.maximum(abs(initial) * .02, 1e-3)
     def link(target,index,value=None,scale=None):
@@ -355,11 +398,21 @@ def prepare(
     off = 10 * n
     if hasast:
         parallax = float(getattr(s, 'relative_astrometry_parallax', 0.))
+        if hasabsolute:
+            from absolute_astrometry import session_imaging_parallax
+            parallax = session_imaging_parallax(s) - s.ast_pi[0]
         if not np.isfinite(parallax) or parallax <= 0.:
             raise ValueError('Set a positive imaging parallax in mas.')
         pv[10 * n + 684] = parallax
         from absolute_astrometry import ensure_orbit_convention, imaging_orientation
         pv[10 * n + 685] = imaging_orientation(ensure_orbit_convention(s))
+    if hasabsolute:
+        for k in range(5):
+            link(off + 686 + k, nf - 6 + k, scale=.1)
+        pv[off + 691] = getattr(s, 'ast_radial_velocity', 0.)
+        velocity_index = getattr(s, 'ast_radial_velocity_index', None)
+        if velocity_index is not None:
+            link(off + 691, velocity_index, scale=1.)
     pv[off:off + 4] = [s.params.stellar_mass, s.stellar_radius, s.rv_lintr, s.rv_quadtr]
     link(off, nf - 1, scale=max(s.params.stellar_mass * .02, 1e-3))
     from stellar_parameters import radius_mode
@@ -407,11 +460,11 @@ def prepare(
     types = s.type_fit
     haslc = types.get('Transit', False) and bool(loaded)
     hasrv = types.get('RV', False) and bool(ds)
-    epoch = float(s.epoch if haslc or hasrv else s.ttv_times[0])
+    epoch = float(s.epoch if s.epoch != 0. or haslc or hasrv else s.ttv_times[0])
     if hasrv or haslc:
         from model_epoch import resolve_epoch
         epoch = resolve_epoch(s, hasrv, haslc)
-    if hasast and not hasrv and not haslc:
+    if (hasast or hasabsolute) and not hasrv and not haslc:
         from model_epoch import imaging_epoch
         epoch = imaging_epoch(s.epoch, s.ast_times)
     if not np.isfinite(epoch):
@@ -464,8 +517,12 @@ def prepare(
             for (kind, y, e) in kinds:
                 if y.shape != t.shape or e.shape != t.shape:
                     raise ValueError('Invalid depth/duration array lengths.')
-                metas.extend([[kind, d + 1, j + 1, int(num)] for num in nn])
-                observations.extend(np.column_stack((t, y, e, np.zeros(len(t)))))
+                valid = np.ones(len(t), dtype=bool)
+                if kind in (4, 5):
+                    from timing_observations import optional_mask
+                    valid = optional_mask(row, 'duration' if kind == 4 else 'depth')
+                metas.extend([[kind, d + 1, j + 1, int(num)] for num in nn[valid]])
+                observations.extend(np.column_stack((t[valid], y[valid], e[valid], np.zeros(np.sum(valid)))))
     if hasast:
         for d, row in s.ast_data_sets.items():
             if not len(row) or not row[6]:
@@ -476,6 +533,44 @@ def prepare(
             new_meta, new_data = pack_observations(row, d, slots.index(slot), epoch, len(metas))
             metas.extend(new_meta)
             observations.extend(new_data)
+    if hasabsolute:
+        from native_absolute_astrometry import pack_dataset, records
+        from absolute_astrometry import ensure_orbit_convention, orbit_mask
+        convention = ensure_orbit_convention(s)
+        mask = orbit_mask(s, slots)
+        tables = []
+        for mission, kind, datasets in (
+                ('gaia', 10, s.ast_data_sets_gaia),
+                ('hipp', 11, s.ast_data_sets_hipp)):
+            for dataset, record in records(datasets):
+                if not len(record) or not record[2]:
+                    continue
+                dates, iad, catalogue = pack_dataset(
+                    record, mission, s.ast_data_sets_gaia,
+                    getattr(s, 'astrometric_cartesian', False), convention, mask,
+                )
+                anchor = next(row for _, row in records(datasets) if len(row) and row[2])
+                if mission == 'hipp' and getattr(s, 'astrometric_cartesian', False):
+                    anchor = next((row for _, row in records(s.ast_data_sets_gaia)
+                                   if len(row) and row[2]), anchor)
+                catalogue[:, 18] = anchor[3]['Plx']
+                extras = getattr(s, 'ast_extras', None) or {}
+                noise = (extras.get('noise') or {}).get('hip' if mission == 'hipp' else 'gaia')
+                uncertainty = iad[-1]
+                if noise:
+                    # Fixed independent noise is trial invariant: pass its
+                    # effective errors to the existing native Gaussian lnL.
+                    error_scale = float(noise.get('lambda', 1.))
+                    jitter = float(noise.get('s', 0.))
+                    uncertainty = np.sqrt((error_scale * uncertainty) ** 2 + jitter ** 2)
+                tables.append(catalogue)
+                metas.extend([[kind, dataset + 1, 1, 1]] * len(dates))
+                observations.extend(np.column_stack((dates - epoch, iad[-2], uncertainty, np.zeros(len(dates)))))
+        if not tables:
+            raise ValueError('Select a Gaia or Hipparcos dataset for absolute astrometry.')
+        catalogue = np.concatenate(tables)
+        pv = np.r_[pv, catalogue.ravel()]
+        mapping = np.r_[mapping, np.zeros(catalogue.size, np.int32)]
     if not metas:
         raise ValueError('No observations for the selected fit components.')
     meta = np.asarray(metas, np.int32)
@@ -507,12 +602,14 @@ def prepare(
     propagation = getattr(s, 'native_joint_propagation', 'shared')
     if propagation not in ('shared', 'separate'):
         raise ValueError('native_joint_propagation must be shared or separate.')
+    from mixed_dynamics import dynamical_mask, native_mode
+    from orbital_conventions import reference_index
     cfg = np.array(
         [
-            dyn,
+            native_mode(dyn, dynamical_mask(s, slots)),
             session_jacobi_convention(s) == 'ttvfast',
             s.hkl,
-            s.copl_incl,
+            (reference_index(s, slots) + 1) if s.copl_incl else 0,
             s.jit_flag,
             s.rho,
             phase,
@@ -560,7 +657,7 @@ def prepare(
         raise ValueError('Invalid free parameter indices.')
     inactive = set()
     unconstrained = set()
-    if not dyn and hasrv and not haslc and not hasast and not types.get('TTV'):
+    if not dyn and hasrv and not haslc and not hasast and not hasabsolute and not types.get('TTV'):
         # Keplerian RVs constrain K, not inclination or the sky-plane node.
         # Retain prior-constrained coordinates: their posterior is meaningful
         # even when this particular likelihood has no sensitivity to them.
@@ -590,7 +687,7 @@ def prepare(
             inactive.add(2 * nd + 7 * n + 3 + 3 * j)
         if s.rho and j > 0:
             inactive.add(2 * nd + 7 * n + 3 + 3 * j)
-        if dyn and s.copl_incl and (j > 0):
+        if dyn and s.copl_incl and j != reference_index(s, slots):
             inactive.add(2 * nd + 7 * j + 5)
     if s.jit_flag:
         inactive.update((nd + j for j in range(1, nd)))
@@ -699,6 +796,7 @@ def prepare(
         )),
         tuple(sorted(unconstrained)),
         angles,
+        getattr(s, 'dyn_model_to_kill' if dyn else 'kep_model_to_kill', 0.0),
     )
 
 
@@ -710,7 +808,7 @@ def timing_results(s, problem, result):
     rows = np.array([[getattr(s, name)[i] for name in ('K', 'P', 'e', 'w', 'M0', 'i', 'Node')] for i in slots])
     # Published M0/e/w have already been synchronized from h/k/lambda or t0.
     if s.mod_dynamical and s.copl_incl:
-        rows[:, 5] = rows[0, 5]
+        rows[:, 5] = rows[reference_index(s, slots), 5]
     masses, axes = _mass_axes(rows, s.params.stellar_mass)
     order = np.argsort(rows[:, 1], kind='stable')
     inverse = np.argsort(order)
@@ -839,9 +937,10 @@ def likelihood_from_joint(session, result):
         rows[:, 2] = np.hypot(h, k)
         rows[:, 3] = np.degrees(np.arctan2(h, k))
     if slots and session.mod_dynamical and session.copl_incl:
-        rows[:, 5] = rows[0, 5]
+        rows[:, 5] = rows[reference_index(session, slots), 5]
     rows[:, 4] = result.mean_anomaly
-    mass, axes = _mass_axes(rows, session.params.stellar_mass)
+    from mixed_dynamics import dynamical_mask
+    mass, axes = _mass_axes(rows, session.params.stellar_mass, dynamical_mask(session, slots))
     radius = session.stellar_radius
     if slots and session.rho:
         radius = (3 * session.params.stellar_mass * 1.32712440018e20 / (4 * np.pi * 6.67408e-11 * session.pl_a[slots[0]])) ** (1 / 3) / 6.957e8
@@ -920,12 +1019,14 @@ def publish_results(s, par, opt, tr_model, errors, flags):
     r.native_loglik = result.loglik
     r.native_ttv_loglik = float(sum(result.components[2:5]))
     r.native_relative_astrometry_loglik = float(result.components[5]) if len(result.components) > 5 else 0.
+    r.native_gaia_loglik = float(result.components[6]) if len(result.components) > 6 else 0.
+    r.native_hipparcos_loglik = float(result.components[7]) if len(result.components) > 7 else 0.
     if s.type_fit.get('TTV'):
         r.native_ttv_results = s.ttv_results
-    if np.any(result.meta[:, 0] >= 6):
+    if np.any((result.meta[:, 0] >= 6) & (result.meta[:, 0] <= 9)):
         relative_models = {}
         for slot, record in s.ast_data_sets.items():
-            mask = (result.meta[:, 0] >= 6) & (result.meta[:, 1] == slot + 1)
+            mask = (result.meta[:, 0] >= 6) & (result.meta[:, 0] <= 9) & (result.meta[:, 1] == slot + 1)
             if not np.any(mask):
                 continue
             predictions = result.models[mask].reshape(-1, 2).copy()
@@ -970,7 +1071,7 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
     Enabled Gaussian/Jeffreys priors give a bounded MAP fit; use_priors=False
     explicitly requests maximum likelihood. Reported loglik remains likelihood.
     Non-convergence is reported in diagnostics; unavailable covariance is NaN.
-    GP/absolute astrometry and other unsupported physics raise, never silently disappear.
+    GP and other unsupported physics raise, never silently disappear.
     """
     import RV_mod as rv
     from mix_priors import enabled as mix_priors_enabled
@@ -984,6 +1085,12 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
     from fortran_optimizer_options import ensure_options, option_vector
     configured = ensure_options(s)
     problem = prepare(s, free_indices=free_indices, bounds=bounds, **options)
+    from mixed_dynamics import dynamical_mask
+    mixed_flags = dynamical_mask(s, s.mcmc_planet_slots)
+    if mixed_flags is not None:
+        interacting = [int(slot) + 1 for slot, selected in zip(s.mcmc_planet_slots, mixed_flags) if selected]
+        keplerian = [int(slot) + 1 for slot, selected in zip(s.mcmc_planet_slots, mixed_flags) if not selected]
+        print(f'Native mixed model: N-body planets {interacting}; Keplerian planets {keplerian}.')
     if getattr(s, 'init_fit', False):
         # Validate the configured starting bounds before removing the free
         # coordinates for a model-only evaluation.
@@ -1035,6 +1142,10 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
             result.diagnostics['optimizer_options'] = settings.copy()
             history.append(result.diagnostics.copy())
             problem.initial = result.parameters.copy()
+            if result.diagnostics['timed_out']:
+                break
+        if result.diagnostics['timed_out']:
+            break
     result.diagnostics.update(stages=history, elapsed_seconds=time.perf_counter() - start)
     s.bound_error = False
     s.bound_error_msg = ''
@@ -1095,12 +1206,14 @@ def run(s, method=None, *, maxiter=None, tolerance=1e-7, free_indices=None, boun
     s.logposterior = result.diagnostics['logposterior']
     if result.diagnostics['objective'] == 'log posterior':
         print(f'Log prior: {s.logprior:.12g}; log posterior: {s.logposterior:.12g}')
+    if result.diagnostics['timed_out']:
+        print('Native fit timeout reached; returning the best valid solution found so far.')
     if not result.diagnostics['converged']:
         print('Native optimizer did not converge; local covariance errors are unavailable.')
         print('Covariance details:', result.diagnostics['covariance_reason'])
     elif result.diagnostics['covariance_status'] != 'available' and stages[-1] != 'evaluate':
         print('Native covariance unavailable:', result.diagnostics['covariance_reason'])
-    print('lnL components (RV, LC, TTV, duration, depth, relative astrometry):', result.components)
+    print('lnL components (RV, LC, TTV, duration, depth, relative astrometry, Gaia, Hipparcos):', result.components)
     print(f'--- Fortran joint fit: {result.diagnostics["elapsed_seconds"]:.5f} seconds; '
           f'lnL={result.loglik:.12g}; converged={result.diagnostics["converged"]} ---')
     return s

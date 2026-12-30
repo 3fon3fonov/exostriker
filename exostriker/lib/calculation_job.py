@@ -66,7 +66,7 @@ def calculate(fit, operation, options):
         return fit.fit_native()
     if operation == 'scipy':
         fit.init_fit = options['ff'] == 0
-        rv.run_SciPyOp(fit)
+        rv.run_SciPyOp(fit, evaluate_only=fit.init_fit)
         return fit
     if operation == 'nested':
         return rv.run_nestsamp(fit, **options)

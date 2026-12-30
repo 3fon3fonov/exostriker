@@ -5,6 +5,7 @@ Jacobi masses; RV-only Keplerian models use exact edge-on minimum masses.
 """
 import copy
 import numpy as np
+from orbital_conventions import reference_index
 from RV_mod.jacobi import GMSUN, TWOPI, mass_a_from_jacobi_el
 
 MSUN_TO_MJUP = 1047.5654817267318
@@ -89,8 +90,10 @@ def session_rows(session, slots):
         h = np.array([session.e_sinw[i] for i in slots])
         k = np.array([session.e_cosw[i] for i in slots])
         rows[:, 2] = np.hypot(h, k)
+        rows[:, 3] = np.degrees(np.arctan2(h, k))
+        rows[:, 4] = np.array([session.lamb[i] for i in slots]) - rows[:, 3]
     if session.mod_dynamical and session.copl_incl and len(slots):
-        rows[:, 5] = rows[0, 5]
+        rows[:, 5] = rows[reference_index(session, slots), 5]
     return rows
 
 
@@ -115,8 +118,15 @@ def sync_amplitudes(session):
         if not physical_mass_mode(session):
             rows[:, 5] = 90.
         try:
-            masses, _ = mass_a_from_jacobi_el(
-                rows, len(slots), session.params.stellar_mass)
+            from mixed_dynamics import dynamical_mask
+            flags = dynamical_mask(session, slots)
+            if flags is None:
+                masses, _ = mass_a_from_jacobi_el(
+                    rows, len(slots), session.params.stellar_mass)
+            else:
+                from native_transit_model import _mass_axes
+                masses, _ = _mass_axes(rows, session.params.stellar_mass, flags)
+                masses = masses * MSUN_TO_MJUP
         except ValueError:
             # Invalid trial inputs must not change the existing fit's error handling.
             masses = np.full(len(slots), np.nan)
@@ -160,6 +170,7 @@ def configure_mass_options(session, options):
             raise ValueError('Mass parameterization is not yet supported for mixed dynamical subsets.')
     options['mass_parameterization'] = getattr(session, 'mass_parameterization', False)
     options['mass_dynamical'] = physical_mass_mode(session)
+    options['coplanar_reference'] = reference_index(session)
 
 
 def vector_to_k(parameters, npl, ndset, options):
@@ -170,7 +181,7 @@ def vector_to_k(parameters, npl, ndset, options):
     if options['hkl']:
         classical[:, 2] = np.hypot(rows[:, 2], rows[:, 3])
     if options.get('copl_incl') and options['mass_dynamical'] and npl:
-        classical[:, 5] = classical[0, 5]
+        classical[:, 5] = classical[options.get('coplanar_reference', 0), 5]
     rows[:, 0] = masses_to_k(classical, rows[:, 0], result[-1], options['mass_dynamical'])
     return result
 
@@ -181,6 +192,7 @@ def model_vector(session):
         return session.parameters
     ndset = len(getattr(session, 'mcmc_dataset_slots', ()))
     options = dict(hkl=session.hkl, copl_incl=session.copl_incl,
+                   coplanar_reference=reference_index(session),
                    mass_dynamical=physical_mass_mode(session))
     return vector_to_k(session.parameters, session.npl, ndset, options)
 

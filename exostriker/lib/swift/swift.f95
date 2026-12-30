@@ -154,6 +154,32 @@ subroutine swift_begin(stellar_mass,planets,nplan,integrator,tmax,timestep,outpu
     status=swift_status
 end subroutine
 
+! Initialize all integrator bookkeeping through the standard entry, then use
+! the fitted heliocentric state instead of reinterpreting orbital elements.
+subroutine swift_begin_cartesian(stellar_mass,planets,state,nplan,integrator,tmax,timestep,output_step,gr_step,timeout,status)
+    use swift_memory_state
+    implicit none
+    integer, intent(in) :: nplan,integrator,gr_step
+    real(8), intent(in) :: stellar_mass,planets(nplan,7),state(nplan,6),tmax,timestep,output_step,timeout
+    integer, intent(out) :: status
+    real(8) hx(nplan+1),hy(nplan+1),hz(nplan+1),hvx(nplan+1),hvy(nplan+1),hvz(nplan+1)
+    if (.not.all(ieee_is_finite(state))) then
+        status=1
+        return
+    endif
+    call swift_begin(stellar_mass,planets,nplan,integrator,tmax,timestep,output_step,gr_step,timeout,status)
+    if (status /= 0) return
+    ! The fitted state uses RVmod's exact solar GM and AU, rather than the
+    ! historical 4*pi^2/year^2 approximation used by the element-only entry.
+    mass(1:nbod)=mass(1:nbod)*(1.32712440018d20*86400.d0**2/1.49597892d11**3) &
+        /(TWOPI*TWOPI/(365.25d0*365.25d0))
+    hx=0.d0; hy=0.d0; hz=0.d0
+    hvx=0.d0; hvy=0.d0; hvz=0.d0
+    hx(2:)=state(:,1); hy(2:)=state(:,2); hz(2:)=state(:,3)
+    hvx(2:)=state(:,4); hvy(2:)=state(:,5); hvz(2:)=state(:,6)
+    call coord_h2j(nbod,mass,hx,hy,hz,hvx,hvy,hvz,xj,yj,zj,vxj,vyj,vzj)
+end subroutine swift_begin_cartesian
+
 subroutine swift_advance(nplan,max_steps,capacity,energy,orbits,valid,nfilled,done,status)
     use swift_memory_state
     implicit none

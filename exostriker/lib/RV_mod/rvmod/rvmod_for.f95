@@ -2,23 +2,27 @@
 module rv_optimizer_state
     implicit none
     real(8) :: rvopt(9)
-    integer :: opt_evals=0
-    logical :: opt_active=.false.
-    logical :: rv_gr_dynamics=.false.
-    logical :: opt_covariance_active=.false.
-    real(8) :: rv_stellar_mass=1.d0, opt_deadline=0.d0
-    logical :: rv_constraints_active=.false.
-    real(8) :: rv_units(200), rv_lower(200), rv_upper(200), rv_priors(200,6)
+    integer :: opt_evals = 0
+    logical :: opt_active = .false.
+    logical :: rv_gr_dynamics = .false.
+    logical :: opt_covariance_active = .false.
+    real(8) :: rv_stellar_mass = 1.d0, opt_deadline = 0.d0
+    logical :: rv_constraints_active = .false.
+    real(8) :: rv_units(200), rv_lower(200), rv_upper(200), rv_priors(200, 6)
     real(8) :: rv_physical_lower(200), rv_physical_upper(200)
-    real(8) :: rv_angular_priors(200,3), rv_log_prior=0.d0, rv_log_posterior=0.d0
-    logical :: rv_angles(200)=.false., rv_periodic(200)=.false.
-    integer :: rv_prior_flags(200)=0, rv_orbit_stride=6, rv_orbit_count=0, rv_orbit_hkl=0
+    real(8) :: rv_angular_priors(200, 3), rv_log_prior = 0.d0, rv_log_posterior = 0.d0
+    logical :: rv_signed_e(200) = .false.
+    logical :: rv_angles(200) = .false., rv_periodic(200) = .false.
+    integer :: rv_prior_flags(200) = 0, rv_orbit_stride = 6, rv_orbit_count = 0, rv_orbit_hkl = 0
 contains
+
+    ! Reset per-fit controls so one fitting call cannot inherit the last fit's
+    ! time budget, covariance state or constraint switches.
     subroutine configure_optimizer(options)
-        real(8),optional,intent(in) :: options(9)
-        rvopt=[0.d0,0.d0,0.d0,0.d0,0.d0,1.d0,0.001d0,1.d0,1.d-6]
-        if(present(options)) then
-            where(options>0.d0) rvopt=options
+        real(8), optional, intent(in) :: options(9)
+        rvopt = [0.d0, 0.d0, 0.d0, 0.d0, 0.d0, 1.d0, 0.001d0, 1.d0, 1.d-6]
+        if (present(options)) then
+            where (options > 0.d0) rvopt = options
         endif
         opt_evals = 0
         opt_active = .true.
@@ -30,7 +34,9 @@ contains
     subroutine set_optimizer_deadline(seconds)
         real(4), intent(in) :: seconds
         real(8) :: now
-        if (seconds<=0.0) return
+        if (seconds <= 0.0) then
+            return
+        endif
         call cpu_time(now)
         opt_deadline = now + dble(seconds)
     end subroutine set_optimizer_deadline
@@ -38,26 +44,34 @@ contains
     logical function deadline_reached()
         real(8) :: now
         deadline_reached = .false.
-        if (opt_deadline<=0.d0) return
+        if (opt_deadline <= 0.d0) then
+            return
+        endif
         call cpu_time(now)
-        deadline_reached = now>=opt_deadline
+        deadline_reached = now >= opt_deadline
     end function deadline_reached
 
     logical function budget_reached()
         budget_reached = .false.
-        if (.not.opt_active .and. .not.opt_covariance_active) return
+        if (.not.opt_active .and. .not.opt_covariance_active) then
+            return
+        endif
         budget_reached = deadline_reached()
-        if (rvopt(2)>0.d0) budget_reached = budget_reached .or. opt_evals>=int(rvopt(2))
+        if (rvopt(2) > 0.d0) then
+            budget_reached = budget_reached .or. opt_evals >= int(rvopt(2))
+        endif
     end function budget_reached
 
     subroutine unavailable_covariance(covar, ia, ma)
         use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
         integer, intent(in) :: ia(200), ma
-        real(8), intent(out) :: covar(200,200)
+        real(8), intent(out) :: covar(200, 200)
         integer :: i
         covar = 0.d0
         do i = 1, ma
-            if (ia(i).ne.0) covar(i,i) = ieee_value(0.d0, ieee_quiet_nan)
+            if (ia(i).ne.0) then
+                covar(i, i) = ieee_value(0.d0, ieee_quiet_nan)
+            endif
         enddo
     end subroutine unavailable_covariance
 
@@ -65,25 +79,29 @@ contains
         ! A finite fitted curve remains usable when its covariance is undefined.
         use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
         integer, intent(in) :: n, leading
-        real(8), intent(inout) :: matrix(leading,leading)
+        real(8), intent(inout) :: matrix(leading, leading)
         logical, intent(out) :: valid
-        real(8) :: scales(n), factor(n,n), rhs(n,1), pivot, tolerance
+        real(8) :: scales(n), factor(n, n), rhs(n, 1), pivot, tolerance
         integer :: i, j, rv_status
-        common /RVERROR/ rv_status
+        common / RVERROR / rv_status
 
         valid = .false.
         if (n.eq.0) then
             valid = .true.
             return
         endif
-        if (.not.all(ieee_is_finite(matrix(1:n,1:n)))) return
+        if (.not.all(ieee_is_finite(matrix(1:n, 1:n)))) then
+            return
+        endif
         do i = 1, n
-            if (matrix(i,i)<=0.d0) return
-            scales(i) = sqrt(matrix(i,i))
+            if (matrix(i, i) <= 0.d0) then
+                return
+            endif
+            scales(i) = sqrt(matrix(i, i))
         enddo
         do j = 1, n
             do i = 1, n
-                matrix(i,j) = matrix(i,j)/scales(i)/scales(j)
+                matrix(i, j) = matrix(i, j) / scales(i) / scales(j)
             enddo
         enddo
 
@@ -91,14 +109,16 @@ contains
         ! orders of magnitude. Damping can solve a step even when the final
         ! undamped information has an unconstrained phase combination.
         factor = 0.d0
-        tolerance = 128.d0*epsilon(1.d0)*dble(n)
+        tolerance = 128.d0 * epsilon(1.d0) * dble(n)
         do i = 1, n
-            pivot = matrix(i,i)-sum(factor(i,1:i-1)**2)
-            if (pivot<=tolerance) return
-            factor(i,i) = sqrt(pivot)
-            do j = i+1, n
-                factor(j,i) = (matrix(j,i)- &
-                    sum(factor(j,1:i-1)*factor(i,1:i-1)))/factor(i,i)
+            pivot = matrix(i, i) - sum(factor(i, 1:i - 1) ** 2)
+            if (pivot <= tolerance) then
+                return
+            endif
+            factor(i, i) = sqrt(pivot)
+            do j = i + 1, n
+                factor(j, i) = (matrix(j, i) - &
+                    sum(factor(j, 1:i - 1) * factor(i, 1:i - 1))) / factor(i, i)
             enddo
         enddo
 
@@ -110,64 +130,73 @@ contains
         endif
         do j = 1, n
             do i = 1, n
-                matrix(i,j) = matrix(i,j)/scales(i)/scales(j)
+                matrix(i, j) = matrix(i, j) / scales(i) / scales(j)
             enddo
         enddo
-        valid = all(ieee_is_finite(matrix(1:n,1:n)))
+        valid = all(ieee_is_finite(matrix(1:n, 1:n)))
     end subroutine invert_lm_information
 
     real(8) function normal_logcdf(x) result(value)
         real(8), intent(in) :: x
         real(8) :: term, series, previous
         integer :: k
-        if (x>=-10.d0) then
-            value = log(0.5d0*erfc(-x/sqrt(2.d0)))
+        if (x >= -10.d0) then
+            value = log(0.5d0 * erfc( -x / sqrt(2.d0)))
         else
             series = 1.d0
             term = 1.d0
             do k = 1, 100
                 previous = term
-                term = -term*dble(2*k-1)/(x*x)
-                if (abs(term)>=abs(previous)) exit
-                series = series+term
-                if (abs(term)<epsilon(1.d0)*abs(series)) exit
+                term = -term * dble(2 * k - 1) / (x * x)
+                if (abs(term) >= abs(previous)) then
+                    exit
+                endif
+                series = series + term
+                if (abs(term) < epsilon(1.d0) * abs(series)) then
+                    exit
+                endif
             enddo
-            value = -0.5d0*x*x-log(-x)-0.91893853320467274178d0+log(series)
+            value = -0.5d0 * x * x - log( -x) - 0.91893853320467274178d0 + log(series)
         endif
     end function
 
-    recursive real(8) function normal_loginterval(a,b) result(value)
-        real(8), intent(in) :: a,b
+    recursive real(8) function normal_loginterval(a, b) result(value)
+        real(8), intent(in) :: a, b
         real(8) :: high, difference
-        if (a>=0.d0) then
-            value = normal_loginterval(-b,-a)
-        elseif (b<=0.d0) then
+        if (a >= 0.d0) then
+            value = normal_loginterval( -b, -a)
+        elseif (b <= 0.d0) then
             high = normal_logcdf(b)
-            difference = normal_logcdf(a)-high
-            if (difference < -0.6931471805599453d0) then
-                value = high+log(1.d0-exp(difference))
+            difference = normal_logcdf(a) - high
+            if (difference < - 0.6931471805599453d0) then
+                value = high + log(1.d0 - exp(difference))
             else
-                value = high+log(2.d0*sinh(-difference/2.d0))+difference/2.d0
+                value = high + log(2.d0 * sinh( -difference / 2.d0)) + difference / 2.d0
             endif
         else
-            value = log(0.5d0*(erf(b/sqrt(2.d0))-erf(a/sqrt(2.d0))))
+            value = log(0.5d0 * (erf(b / sqrt(2.d0)) - erf(a / sqrt(2.d0))))
         endif
     end function
 
-    subroutine wrapped_normal_terms(value,mean,sigma,lower,upper,penalty,gradient,curvature,valid)
+
+    ! Sum the Gaussian images separated by one angular period. Return the
+    ! penalty and its first two derivatives for fitting and covariance.
+    subroutine wrapped_normal_terms(value, mean, sigma, lower, upper, penalty, gradient, curvature, valid)
         ! Density with respect to degrees, normalized over the hard interval.
         use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-        real(8), intent(in) :: value,mean,sigma,lower,upper
-        real(8), intent(out) :: penalty,gradient,curvature
+        real(8), intent(in) :: value, mean, sigma, lower, upper
+        real(8), intent(out) :: penalty, gradient, curvature
         logical, intent(out) :: valid
-        real(8) :: low,high,center,position,frequency,coefficient,phase,density,first,second,norm
-        real(8) :: distance,exponent,maximum,total,moment,variance,lognorm,weight
-        integer :: k,count
+        real(8) :: low, high, center, position, frequency, coefficient, phase, density, first, second, norm
+        real(8) :: distance, exponent, maximum, total, moment, variance, lognorm, weight
+        integer :: k, count
         valid = .false.
         penalty = 0.d0
         gradient = 0.d0
         curvature = 0.d0
-        if (.not.all(ieee_is_finite([value,mean,sigma]))) return
+        if (.not.all(ieee_is_finite([value, mean, sigma]))) then
+            return
+        endif
         low = lower
         high = upper
         ! Direct legacy callers can omit limits; normalize on one revolution.
@@ -175,59 +204,65 @@ contains
             low = 0.d0
             high = 360.d0
         endif
-        if (.not.all(ieee_is_finite([low,high]))) return
-        if (sigma<=0.d0 .or. low>=high) return
-        center = low+modulo(mean-low,360.d0)
-        position = low+modulo(value-low,360.d0)
-        if (sigma>=60.d0) then
+        if (.not.all(ieee_is_finite([low, high]))) then
+            return
+        endif
+        if (sigma <= 0.d0 .or. low >= high) then
+            return
+        endif
+        center = low + modulo(mean - low, 360.d0)
+        position = low + modulo(value - low, 360.d0)
+        if (sigma >= 60.d0) then
             density = 1.d0
             first = 0.d0
             second = 0.d0
-            norm = high-low
+            norm = high - low
             do k = 1, 16
-                frequency = dble(k)*2.d0*acos(-1.d0)/360.d0
-                coefficient = exp(-0.5d0*(sigma*frequency)**2)
-                phase = frequency*(position-center)
-                density = density+2.d0*coefficient*cos(phase)
-                first = first-2.d0*coefficient*frequency*sin(phase)
-                second = second-2.d0*coefficient*frequency**2*cos(phase)
-                norm = norm+2.d0*coefficient*(sin(frequency*(high-center))- &
-                    sin(frequency*(low-center)))/frequency
+                frequency = dble(k) * 2.d0 * acos( -1.d0) / 360.d0
+                coefficient = exp( -0.5d0 * (sigma * frequency) ** 2)
+                phase = frequency * (position - center)
+                density = density + 2.d0 * coefficient * cos(phase)
+                first = first - 2.d0 * coefficient * frequency * sin(phase)
+                second = second - 2.d0 * coefficient * frequency ** 2 * cos(phase)
+                norm = norm + 2.d0 * coefficient * (sin(frequency * (high - center)) - &
+                    sin(frequency * (low - center))) / frequency
             enddo
-            if (density<=0.d0 .or. norm<=0.d0) return
-            penalty = -log(density)+log(norm)
-            gradient = -first/density
-            curvature = (first/density)**2-second/density
+            if (density <= 0.d0 .or. norm <= 0.d0) then
+                return
+            endif
+            penalty = -log(density) + log(norm)
+            gradient = -first / density
+            curvature = (first / density) ** 2 - second / density
         else
-            count = ceiling((high-low)/360.d0)+2
+            count = ceiling((high - low) / 360.d0) + 2
             maximum = -huge(1.d0)
             lognorm = -huge(1.d0)
             do k = -count, count
-                distance = position-center-360.d0*dble(k)
-                maximum = max(maximum,-0.5d0*(distance/sigma)**2)
-                exponent = normal_loginterval((low-center-360.d0*k)/sigma, &
-                    (high-center-360.d0*k)/sigma)
-                lognorm = max(lognorm,exponent)
+                distance = position - center - 360.d0 * dble(k)
+                maximum = max(maximum, -0.5d0 * (distance / sigma) ** 2)
+                exponent = normal_loginterval((low - center - 360.d0 * k) / sigma, &
+                    (high - center - 360.d0 * k) / sigma)
+                lognorm = max(lognorm, exponent)
             enddo
             total = 0.d0
             moment = 0.d0
             variance = 0.d0
             norm = 0.d0
             do k = -count, count
-                distance = position-center-360.d0*dble(k)
-                weight = exp(-0.5d0*(distance/sigma)**2-maximum)
-                total = total+weight
-                moment = moment+weight*distance
-                variance = variance+weight*distance**2
-                exponent = normal_loginterval((low-center-360.d0*k)/sigma, &
-                    (high-center-360.d0*k)/sigma)
-                norm = norm+exp(exponent-lognorm)
+                distance = position - center - 360.d0 * dble(k)
+                weight = exp( -0.5d0 * (distance / sigma) ** 2 - maximum)
+                total = total + weight
+                moment = moment + weight * distance
+                variance = variance + weight * distance ** 2
+                exponent = normal_loginterval((low - center - 360.d0 * k) / sigma, &
+                    (high - center - 360.d0 * k) / sigma)
+                norm = norm + exp(exponent - lognorm)
             enddo
-            penalty = -maximum-log(total)+log(sigma)+0.91893853320467274178d0+lognorm+log(norm)
-            gradient = moment/total/sigma**2
-            curvature = 1.d0/sigma**2-(variance/total-(moment/total)**2)/sigma**4
+            penalty = -maximum - log(total) + log(sigma) + 0.91893853320467274178d0 + lognorm + log(norm)
+            gradient = moment / total / sigma ** 2
+            curvature = 1.d0 / sigma ** 2 - (variance / total - (moment / total) ** 2) / sigma ** 4
         endif
-        valid = all(ieee_is_finite([penalty,gradient,curvature]))
+        valid = all(ieee_is_finite([penalty, gradient, curvature]))
     end subroutine wrapped_normal_terms
 
     real(8) function rv_reduced_chi2(chisq, ndata, mfit)
@@ -235,27 +270,34 @@ contains
         real(8), intent(in) :: chisq
         integer, intent(in) :: ndata, mfit
         rv_reduced_chi2 = ieee_value(0.d0, ieee_quiet_nan)
-        if (ndata>mfit) rv_reduced_chi2 = chisq/dble(ndata-mfit)
+        if (ndata > mfit) then
+            rv_reduced_chi2 = chisq / dble(ndata - mfit)
+        endif
     end function rv_reduced_chi2
     subroutine configure_rv_priors(bounds, priors, angular, a, ia, ma, npl, ndset, hkl, mode)
         use, intrinsic :: ieee_arithmetic
-        real(8), optional, intent(in) :: bounds(200,2), priors(200,6), angular(200,3)
+        real(8), optional, intent(in) :: bounds(200, 2), priors(200, 6), angular(200, 3)
         real(8), intent(inout) :: a(200)
         integer, intent(in) :: ia(200), ma, npl, ndset, hkl
-        character(*), intent(in) :: mode
+        character( * ), intent(in) :: mode
         integer :: i, j, stride, rv_status
         real(8) :: pi, tolerance, penalty, gradient(200), curvature(200)
         logical :: valid
-        common /RVERROR/ rv_status
+        common / RVERROR / rv_status
 
         ! f2py supplies zero-filled optional arrays when Python omits them.
         rv_constraints_active = .false.
-        if (present(bounds)) rv_constraints_active = any(bounds.ne.0.d0)
-        if (present(priors)) then
-            rv_constraints_active = rv_constraints_active .or. any(priors(:,3).ne.0.d0) &
-                .or. any(priors(:,6).ne.0.d0)
+        if (present(bounds)) then
+            rv_constraints_active = any(bounds.ne.0.d0)
         endif
-        if (present(angular)) rv_constraints_active = rv_constraints_active .or. any(angular(:,1).ne.0.d0)
+        if (present(priors)) then
+            rv_constraints_active = rv_constraints_active .or. any(priors(:, 3).ne.0.d0) &
+                .or. any(priors(:, 6).ne.0.d0)
+        endif
+        if (present(angular)) then
+            rv_constraints_active = rv_constraints_active .or. any(angular(:, 1).ne.0.d0)
+        endif
+        rv_signed_e = .false.
         rv_angles = .false.
         rv_periodic = .false.
         rv_units = 1.d0
@@ -269,78 +311,164 @@ contains
         rv_prior_flags(1:ma) = ia(1:ma)
         rv_log_prior = 0.d0
         rv_log_posterior = 0.d0
-        if (.not.rv_constraints_active) return
+        if (.not.rv_constraints_active) then
+            return
+        endif
 
         ! Match the element reader/writers' degree/radian convention.
         pi = 3.14159265358979d0
         rv_orbit_count = npl
         rv_orbit_hkl = hkl
         stride = 6
-        if (mode.eq.'amoeba_dyn' .or. mode.eq.'lm_dyn') stride = 7
+        if (mode.eq.'amoeba_dyn' .or. mode.eq.'lm_dyn') then
+            stride = 7
+        endif
         rv_orbit_stride = stride
         do i = 1, npl
-            j = stride*(i-1)
-            if (stride.eq.7) rv_units(j+2) = 1.d0/86400.d0
-            if (hkl.eq.0) rv_angles(j+4) = .true.
-            rv_angles(j+5) = .true.
-            if (stride.eq.7) rv_angles(j+7) = .true.
-            if (hkl.eq.0) rv_units(j+4) = 180.d0/pi
-            rv_units(j+5:j+stride) = 180.d0/pi
+            j = stride * (i - 1)
+            if (stride.eq.7) then
+                rv_units(j + 2) = 1.d0 / 86400.d0
+            endif
+            if (hkl.eq.0) then
+                rv_angles(j + 4) = .true.
+            endif
+            rv_angles(j + 5) = .true.
+            if (stride.eq.7) then
+                rv_angles(j + 7) = .true.
+            endif
+            if (hkl.eq.0) then
+                rv_units(j + 4) = 180.d0 / pi
+            endif
+            rv_units(j + 5:j + stride) = 180.d0 / pi
         enddo
-        if (present(priors)) rv_priors = priors
-        if (present(angular)) rv_angular_priors = angular
+        if (present(priors)) then
+            rv_priors = priors
+        endif
+        if (present(angular)) then
+            rv_angular_priors = angular
+        endif
         if (present(bounds)) then
             if (any(bounds.ne.0.d0)) then
-                rv_physical_lower = bounds(:,1)
-                rv_physical_upper = bounds(:,2)
-                rv_lower = rv_physical_lower/rv_units
-                rv_upper = rv_physical_upper/rv_units
+                rv_physical_lower = bounds(:, 1)
+                rv_physical_upper = bounds(:, 2)
+                rv_lower = rv_physical_lower / rv_units
+                rv_upper = rv_physical_upper / rv_units
             endif
         endif
 
         do i = 1, ma
             if (rv_angles(i) .and. ieee_is_finite(rv_physical_lower(i)) &
                     .and. ieee_is_finite(rv_physical_upper(i))) then
-                rv_periodic(i) = abs(rv_physical_upper(i)-rv_physical_lower(i)-360.d0)<1.d-10 &
-                    .and. rv_priors(i,6)==0.d0
+                rv_periodic(i) = abs(rv_physical_upper(i) - rv_physical_lower(i) - 360.d0) < 1.d-10 &
+                    .and. rv_priors(i, 6) == 0.d0
             endif
-            if (ia(i).eq.0) cycle
-            if (ieee_is_nan(rv_lower(i)) .or. ieee_is_nan(rv_upper(i))) goto 900
-            if (rv_lower(i)>=rv_upper(i)) goto 900
-            if (.not.all(ieee_is_finite(rv_priors(i,:)))) goto 900
-            if (.not.all(ieee_is_finite(rv_angular_priors(i,:)))) goto 900
-            if (rv_priors(i,3).ne.0.d0 .and. rv_priors(i,2)<=0.d0) goto 900
-            if (rv_priors(i,6).ne.0.d0) then
-                if (rv_priors(i,4)<=0.d0 .or. rv_priors(i,5)<=rv_priors(i,4)) goto 900
+            if (ia(i).eq.0) then
+                cycle
             endif
-            if (rv_angular_priors(i,1).ne.0.d0) then
-                if (rv_angular_priors(i,1)/=1.d0 .and. rv_angular_priors(i,1)/=2.d0) goto 900
-                if (rv_priors(i,3).ne.0.d0 .or. rv_priors(i,6).ne.0.d0) goto 900
-                if (rv_angular_priors(i,2)<0.d0 .or. rv_angular_priors(i,3)>180.d0) goto 900
-                rv_lower(i) = max(rv_lower(i),rv_angular_priors(i,2)/rv_units(i))
-                rv_upper(i) = min(rv_upper(i),rv_angular_priors(i,3)/rv_units(i))
-                if (rv_lower(i)>=rv_upper(i)) goto 900
-                rv_physical_lower(i) = max(rv_physical_lower(i),rv_angular_priors(i,2))
-                rv_physical_upper(i) = min(rv_physical_upper(i),rv_angular_priors(i,3))
-                rv_angular_priors(i,2:3) = [rv_physical_lower(i),rv_physical_upper(i)]
+            if (ieee_is_nan(rv_lower(i)) .or. ieee_is_nan(rv_upper(i))) then
+                goto 900
+            endif
+            if (rv_lower(i) >= rv_upper(i)) then
+                goto 900
+            endif
+            if (.not.all(ieee_is_finite(rv_priors(i, :)))) then
+                goto 900
+            endif
+            if (.not.all(ieee_is_finite(rv_angular_priors(i, :)))) then
+                goto 900
+            endif
+            if (rv_priors(i, 3).ne.0.d0 .and. rv_priors(i, 2) <= 0.d0) then
+                goto 900
+            endif
+            if (rv_priors(i, 6).ne.0.d0) then
+                if (rv_priors(i, 4) <= 0.d0 .or. rv_priors(i, 5) <= rv_priors(i, 4)) then
+                    goto 900
+                endif
+            endif
+            if (rv_angular_priors(i, 1).ne.0.d0) then
+                if (rv_angular_priors(i, 1) /= 1.d0 .and. rv_angular_priors(i, 1) /= 2.d0) then
+                    goto 900
+                endif
+                if (rv_priors(i, 3).ne.0.d0 .or. rv_priors(i, 6).ne.0.d0) then
+                    goto 900
+                endif
+                if (rv_angular_priors(i, 2) < 0.d0 .or. rv_angular_priors(i, 3) > 180.d0) then
+                    goto 900
+                endif
+                rv_lower(i) = max(rv_lower(i), rv_angular_priors(i, 2) / rv_units(i))
+                rv_upper(i) = min(rv_upper(i), rv_angular_priors(i, 3) / rv_units(i))
+                if (rv_lower(i) >= rv_upper(i)) then
+                    goto 900
+                endif
+                rv_physical_lower(i) = max(rv_physical_lower(i), rv_angular_priors(i, 2))
+                rv_physical_upper(i) = min(rv_physical_upper(i), rv_angular_priors(i, 3))
+                rv_angular_priors(i, 2:3) = [rv_physical_lower(i), rv_physical_upper(i)]
             endif
             ! Snap only conversion-sized roundoff, never an inadmissible start.
-            tolerance = 16.d0*epsilon(1.d0)*max(1.d0,abs(a(i)))
-            if (a(i)<rv_lower(i) .and. rv_lower(i)-a(i)<=tolerance) a(i) = rv_lower(i)
-            if (a(i)>rv_upper(i) .and. a(i)-rv_upper(i)<=tolerance) a(i) = rv_upper(i)
-            if (a(i)<rv_lower(i) .or. a(i)>rv_upper(i)) goto 900
+            tolerance = 16.d0 * epsilon(1.d0) * max(1.d0, abs(a(i)))
+            if (a(i) < rv_lower(i) .and. rv_lower(i) - a(i) <= tolerance) then
+                a(i) = rv_lower(i)
+            endif
+            if (a(i) > rv_upper(i) .and. a(i) - rv_upper(i) <= tolerance) then
+                a(i) = rv_upper(i)
+            endif
+            if (a(i) < rv_lower(i) .or. a(i) > rv_upper(i)) then
+                goto 900
+            endif
         enddo
         call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
-        if (.not.valid) goto 900
-        where(rv_periodic)
-            rv_lower = ieee_value(0.d0,ieee_negative_inf)
-            rv_upper = ieee_value(0.d0,ieee_positive_inf)
+        if (.not.valid) then
+            goto 900
+        endif
+        ! A signed internal e crosses the circular orbit without changing
+        ! physical bounds. Both compensating angles must be free full circles.
+        if (hkl == 0) then
+            do i = 1, npl
+                j = stride * (i - 1)
+                rv_signed_e(j + 3) = ia(j + 3) /= 0 .and. ia(j + 4) /= 0 .and. ia(j + 5) /= 0 &
+                    .and. rv_periodic(j + 4) .and. rv_periodic(j + 5) &
+                    .and. rv_physical_lower(j + 3) == 0.d0 .and. rv_priors(j + 3, 6) == 0.d0
+                if (rv_signed_e(j + 3)) then
+                    rv_lower(j + 3) = -rv_upper(j + 3)
+                endif
+            enddo
+        endif
+        where (rv_periodic)
+            rv_lower = ieee_value(0.d0, ieee_negative_inf)
+            rv_upper = ieee_value(0.d0, ieee_positive_inf)
         endwhere
         return
 900 continue
         rv_status = 8
     end subroutine configure_rv_priors
 
+
+    ! Convert signed optimizer trials to the physical positive-e orbit.
+    subroutine rv_canonicalize_signed(a, ma)
+        integer, intent(in) :: ma
+        real(8), intent(inout) :: a(ma)
+        integer :: i, j
+        real(8) :: pi
+        if (.not.rv_constraints_active) then
+            return
+        endif
+        pi = acos(-1.d0)
+        do i = 1, rv_orbit_count
+            j = rv_orbit_stride * (i - 1)
+            if (.not.rv_signed_e(j + 3) .or. a(j + 3) >= 0.d0) then
+                cycle
+            endif
+            a(j + 3) = -a(j + 3)
+            a(j + 4) = a(j + 4) + pi
+            a(j + 5) = a(j + 5) - pi
+            a(j + 4:j + 5) = (rv_physical_lower(j + 4:j + 5) &
+                + modulo(a(j + 4:j + 5) * rv_units(j + 4:j + 5) &
+                - rv_physical_lower(j + 4:j + 5), 360.d0)) / rv_units(j + 4:j + 5)
+        enddo
+    end subroutine rv_canonicalize_signed
+
+    ! Evaluate prior penalties in physical units. The optimizer adds these
+    ! terms to its objective and to the local information matrix.
     subroutine rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
         use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
         integer, intent(in) :: ma
@@ -356,50 +484,68 @@ contains
         gradient = 0.d0
         curvature = 0.d0
         valid = .true.
-        if (.not.rv_constraints_active) return
+        if (.not.rv_constraints_active) then
+            return
+        endif
         valid = .false.
-        if (.not.rv_valid_orbits(a, ma)) return
-        angle_scale = acos(-1.d0)/180.d0
+        if (.not.rv_valid_orbits(a, ma)) then
+            return
+        endif
+        angle_scale = acos( -1.d0) / 180.d0
         do i = 1, ma
-            if (rv_prior_flags(i).eq.0) cycle
-            if (.not.ieee_is_finite(a(i))) return
-            if (.not.rv_periodic(i)) then
-                if (a(i)<rv_lower(i) .or. a(i)>rv_upper(i)) return
+            if (rv_prior_flags(i).eq.0) then
+                cycle
             endif
-            value = a(i)*rv_units(i)
-            if (rv_periodic(i)) value = rv_physical_lower(i)+modulo(value-rv_physical_lower(i),360.d0)
-            if (rv_priors(i,3).ne.0.d0) then
-                if (rv_angles(i)) then
-                    call wrapped_normal_terms(value,rv_priors(i,1),rv_priors(i,2), &
-                        rv_physical_lower(i),rv_physical_upper(i),angular_penalty, &
-                        angular_gradient,angular_curvature,angular_valid)
-                    if (.not.angular_valid) return
-                    penalty = penalty+angular_penalty
-                    gradient(i) = gradient(i)+angular_gradient*rv_units(i)
-                    curvature(i) = curvature(i)+angular_curvature*rv_units(i)**2
-                else
-                    deviation = (value-rv_priors(i,1))/rv_priors(i,2)
-                    penalty = penalty+0.5d0*deviation**2+log(rv_priors(i,2))+0.91893853320467274178d0
-                    gradient(i) = gradient(i)+deviation*rv_units(i)/rv_priors(i,2)
-                    curvature(i) = curvature(i)+(rv_units(i)/rv_priors(i,2))**2
+            if (.not.ieee_is_finite(a(i))) then
+                return
+            endif
+            if (.not.rv_periodic(i)) then
+                if (a(i) < rv_lower(i) .or. a(i) > rv_upper(i)) then
+                    return
                 endif
             endif
-            if (rv_priors(i,6).ne.0.d0) then
-                if (value<=0.d0) return
-                penalty = penalty+log(value)+log(log(rv_priors(i,5))-log(rv_priors(i,4)))
-                gradient(i) = gradient(i)+rv_units(i)/value
-                curvature(i) = curvature(i)-(rv_units(i)/value)**2
+            value = a(i) * rv_units(i)
+            if (rv_periodic(i)) then
+                value = rv_physical_lower(i) + modulo(value - rv_physical_lower(i), 360.d0)
             endif
-            if (rv_angular_priors(i,1).ne.0.d0) then
-                if (value<=0.d0 .or. value>=180.d0) return
-                radians = value*angle_scale
+            if (rv_priors(i, 3).ne.0.d0) then
+                if (rv_angles(i)) then
+                    call wrapped_normal_terms(value, rv_priors(i, 1), rv_priors(i, 2), &
+                        rv_physical_lower(i), rv_physical_upper(i), angular_penalty, &
+                        angular_gradient, angular_curvature, angular_valid)
+                    if (.not.angular_valid) then
+                        return
+                    endif
+                    penalty = penalty + angular_penalty
+                    gradient(i) = gradient(i) + angular_gradient * rv_units(i)
+                    curvature(i) = curvature(i) + angular_curvature * rv_units(i) ** 2
+                else
+                    deviation = (value - rv_priors(i, 1)) / rv_priors(i, 2)
+                    penalty = penalty + 0.5d0 * deviation ** 2 + log(rv_priors(i, 2)) + 0.91893853320467274178d0
+                    gradient(i) = gradient(i) + deviation * rv_units(i) / rv_priors(i, 2)
+                    curvature(i) = curvature(i) + (rv_units(i) / rv_priors(i, 2)) ** 2
+                endif
+            endif
+            if (rv_priors(i, 6).ne.0.d0) then
+                if (value <= 0.d0) then
+                    return
+                endif
+                penalty = penalty + log(value) + log(log(rv_priors(i, 5)) - log(rv_priors(i, 4)))
+                gradient(i) = gradient(i) + rv_units(i) / value
+                curvature(i) = curvature(i) - (rv_units(i) / value) ** 2
+            endif
+            if (rv_angular_priors(i, 1).ne.0.d0) then
+                if (value <= 0.d0 .or. value >= 180.d0) then
+                    return
+                endif
+                radians = value * angle_scale
                 sine = sin(radians)
-                low = rv_angular_priors(i,2)*angle_scale
-                high = rv_angular_priors(i,3)*angle_scale
-                norm = 2.d0*sin((low+high)/2.d0)*sin((high-low)/2.d0)
-                penalty = penalty-log(sine)-log(angle_scale)+log(norm)
-                gradient(i) = gradient(i)-rv_units(i)*angle_scale*cos(radians)/sine
-                curvature(i) = curvature(i)+(rv_units(i)*angle_scale/sine)**2
+                low = rv_angular_priors(i, 2) * angle_scale
+                high = rv_angular_priors(i, 3) * angle_scale
+                norm = 2.d0 * sin((low + high) / 2.d0) * sin((high - low) / 2.d0)
+                penalty = penalty - log(sine) - log(angle_scale) + log(norm)
+                gradient(i) = gradient(i) - rv_units(i) * angle_scale * cos(radians) / sine
+                curvature(i) = curvature(i) + (rv_units(i) * angle_scale / sine) ** 2
             endif
         enddo
         valid = ieee_is_finite(penalty) .and. all(ieee_is_finite(gradient)) &
@@ -413,16 +559,23 @@ contains
         integer :: i, j
         real(8) :: eccentricity
         valid = .true.
-        if (.not.rv_constraints_active) return
+        if (.not.rv_constraints_active) then
+            return
+        endif
         do i = 1, rv_orbit_count
-            j = rv_orbit_stride*(i-1)
-            if (.not.all(ieee_is_finite(a(j+1:j+rv_orbit_stride)))) then
+            j = rv_orbit_stride * (i - 1)
+            if (.not.all(ieee_is_finite(a(j + 1:j + rv_orbit_stride)))) then
                 valid = .false.
                 return
             endif
-            eccentricity = a(j+3)
-            if (rv_orbit_hkl.ne.0) eccentricity = sqrt(a(j+3)**2+a(j+4)**2)
-            if (a(j+2)<=0.d0 .or. eccentricity<0.d0 .or. eccentricity>=1.d0) then
+            eccentricity = a(j + 3)
+            if (rv_signed_e(j + 3)) then
+                eccentricity = abs(eccentricity)
+            endif
+            if (rv_orbit_hkl.ne.0) then
+                eccentricity = sqrt(a(j + 3) ** 2 + a(j + 4) ** 2)
+            endif
+            if (a(j + 2) <= 0.d0 .or. eccentricity < 0.d0 .or. eccentricity >= 1.d0) then
                 valid = .false.
                 return
             endif
@@ -435,61 +588,71 @@ contains
         real(8), optional, intent(in) :: origin(ndim)
         integer :: i, j
         real(8) :: displacement
-        if (.not.rv_constraints_active) return
+        if (.not.rv_constraints_active) then
+            return
+        endif
         j = 0
         do i = 1, ma
-            if (ia(i).eq.0) cycle
-            j = j+1
+            if (ia(i).eq.0) then
+                cycle
+            endif
+            j = j + 1
             if (present(origin)) then
-                displacement = values(j)-origin(j)
+                displacement = values(j) - origin(j)
                 ! Build an inward simplex edge when its initial edge points out.
-                if (values(j)<rv_lower(i) .or. values(j)>rv_upper(i)) then
-                    values(j) = origin(j)-displacement
+                if (values(j) < rv_lower(i) .or. values(j) > rv_upper(i)) then
+                    values(j) = origin(j) - displacement
                 endif
             endif
-            values(j) = max(rv_lower(i),min(rv_upper(i),values(j)))
+            values(j) = max(rv_lower(i), min(rv_upper(i), values(j)))
         enddo
     end subroutine rv_project_free
 
     subroutine rv_add_prior_matrix(a, ia, ma, chisq, alpha, beta, nalp)
         integer, intent(in) :: ma, nalp, ia(ma)
         real(8), intent(in) :: a(ma)
-        real(8), intent(inout) :: chisq, alpha(nalp,nalp), beta(ma)
+        real(8), intent(inout) :: chisq, alpha(nalp, nalp), beta(ma)
         real(8) :: penalty, gradient(200), curvature(200), positive_curvature
         logical :: valid
         integer :: i, j
         call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
         if (.not.valid) then
-            chisq = huge(1.d0)/100.d0
+            chisq = huge(1.d0) / 100.d0
             return
         endif
-        chisq = chisq+2.d0*penalty
+        chisq = chisq + 2.d0 * penalty
         j = 0
         do i = 1, ma
-            if (ia(i).eq.0) cycle
-            j = j+1
-            beta(j) = beta(j)-gradient(i)
+            if (ia(i).eq.0) then
+                cycle
+            endif
+            j = j + 1
+            beta(j) = beta(j) - gradient(i)
             ! A positive local model gives a descent step for concave log priors.
-            positive_curvature = max(0.d0,curvature(i))
-            alpha(j,j) = alpha(j,j)+positive_curvature
+            positive_curvature = max(0.d0, curvature(i))
+            alpha(j, j) = alpha(j, j) + positive_curvature
         enddo
     end subroutine rv_add_prior_matrix
 
     subroutine rv_covariance_prior(a, ia, ma, matrix, ndim, leading)
         integer, intent(in) :: ma, ndim, leading, ia(ma)
         real(8), intent(in) :: a(ma)
-        real(8), intent(inout) :: matrix(leading,leading)
+        real(8), intent(inout) :: matrix(leading, leading)
         real(8) :: penalty, gradient(200), curvature(200)
         integer :: i, j
         logical :: valid
-        if (.not.rv_constraints_active) return
+        if (.not.rv_constraints_active) then
+            return
+        endif
         call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
         j = 0
         do i = 1, ma
-            if (ia(i).eq.0) cycle
-            j = j+1
+            if (ia(i).eq.0) then
+                cycle
+            endif
+            j = j + 1
             ! Restore the exact prior curvature for the posterior covariance.
-            matrix(j,j) = matrix(j,j)+min(0.d0,curvature(i))
+            matrix(j, j) = matrix(j, j) + min(0.d0, curvature(i))
         enddo
     end subroutine rv_covariance_prior
 
@@ -497,21 +660,27 @@ contains
         use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_negative_inf
         integer, intent(in) :: ma, ia(200)
         real(8), intent(in) :: a(200), loglik
-        real(8), intent(inout) :: covar(200,200)
+        real(8), intent(inout) :: covar(200, 200)
         real(8) :: penalty, gradient(200), curvature(200), tolerance
         integer :: i
         logical :: valid
         call rv_prior_terms(a, ma, penalty, gradient, curvature, valid)
         rv_log_prior = -penalty
-        if (.not.valid) rv_log_prior = ieee_value(0.d0,ieee_negative_inf)
-        rv_log_posterior = loglik+rv_log_prior
-        if (.not.rv_constraints_active) return
+        if (.not.valid) then
+            rv_log_prior = ieee_value(0.d0, ieee_negative_inf)
+        endif
+        rv_log_posterior = loglik + rv_log_prior
+        if (.not.rv_constraints_active) then
+            return
+        endif
         do i = 1, ma
-            if (ia(i).eq.0) cycle
-            tolerance = 1.d-8*max(1.d0,abs(a(i)))
-            if (a(i)-rv_lower(i)<=tolerance .or. rv_upper(i)-a(i)<=tolerance) then
+            if (ia(i).eq.0) then
+                cycle
+            endif
+            tolerance = 1.d-8 * max(1.d0, abs(a(i)))
+            if (a(i) - rv_lower(i) <= tolerance .or. rv_upper(i) - a(i) <= tolerance) then
                 ! A symmetric Gaussian error is unavailable at an active bound.
-                covar(i,i) = ieee_value(0.d0, ieee_quiet_nan)
+                covar(i, i) = ieee_value(0.d0, ieee_quiet_nan)
             endif
         enddo
     end subroutine rv_publish_prior
@@ -521,111 +690,140 @@ contains
         integer, intent(in) :: index
         real(8) :: tolerance
         reported = value
-        if (.not.rv_constraints_active) return
-        if (rv_prior_flags(index).eq.0) return
-        if (rv_periodic(index)) then
-            reported = rv_physical_lower(index)+modulo(value-rv_physical_lower(index),360.d0)
+        if (.not.rv_constraints_active) then
             return
         endif
-        tolerance = 64.d0*epsilon(1.d0)*max(1.d0,abs(value))
-        if (value<rv_physical_lower(index)) then
-            if (rv_physical_lower(index)-value<=tolerance) reported = rv_physical_lower(index)
-        elseif (value>rv_physical_upper(index)) then
-            if (value-rv_physical_upper(index)<=tolerance) reported = rv_physical_upper(index)
+        if (rv_prior_flags(index).eq.0) then
+            return
+        endif
+        if (rv_periodic(index)) then
+            reported = rv_physical_lower(index) + modulo(value - rv_physical_lower(index), 360.d0)
+            return
+        endif
+        tolerance = 64.d0 * epsilon(1.d0) * max(1.d0, abs(value))
+        if (value < rv_physical_lower(index)) then
+            if (rv_physical_lower(index) - value <= tolerance) then
+                reported = rv_physical_lower(index)
+            endif
+        elseif (value > rv_physical_upper(index)) then
+            if (value - rv_physical_upper(index) <= tolerance) then
+                reported = rv_physical_upper(index)
+            endif
         endif
     end function rv_bound_output
 
     subroutine rv_bound_results(planets, offsets, jitters, summary, npl, ndset, mode)
         integer, intent(in) :: npl, ndset
-        real(8), intent(inout) :: planets(npl,17,2), offsets(ndset,2), jitters(ndset,2)
-        real(8), intent(inout) :: summary(9+2*npl)
-        character(*), intent(in) :: mode
+        real(8), intent(inout) :: planets(npl, 17, 2), offsets(ndset, 2), jitters(ndset, 2)
+        real(8), intent(inout) :: summary(9 + 2 * npl)
+        character( * ), intent(in) :: mode
         integer :: i, j, index, stride, column, base
-        if (.not.rv_constraints_active) return
+        if (.not.rv_constraints_active) then
+            return
+        endif
         stride = rv_orbit_stride
         do i = 1, npl
             do j = 1, stride
-                index = stride*(i-1)+j
+                index = stride * (i - 1) + j
                 column = j
-                if (stride.eq.6 .and. j.eq.6) column = 8
-                planets(i,column,1) = rv_bound_output(planets(i,column,1),index)
+                if (stride.eq.6 .and. j.eq.6) then
+                    column = 8
+                endif
+                planets(i, column, 1) = rv_bound_output(planets(i, column, 1), index)
             enddo
         enddo
-        base = stride*npl
+        base = stride * npl
         do i = 1, ndset
-            offsets(i,1) = rv_bound_output(offsets(i,1),base+i)
+            offsets(i, 1) = rv_bound_output(offsets(i, 1), base + i)
         enddo
-        base = base+ndset
+        base = base + ndset
         if (mode.eq.'amoeba' .or. mode.eq.'amoeba_dyn') then
             do i = 1, ndset
-                jitters(i,1) = rv_bound_output(jitters(i,1),base+i)
+                jitters(i, 1) = rv_bound_output(jitters(i, 1), base + i)
             enddo
-            base = base+ndset
+            base = base + ndset
         endif
-        summary(1) = rv_bound_output(summary(1),base+1)
-        summary(3) = rv_bound_output(summary(3),base+2)
+        summary(1) = rv_bound_output(summary(1), base + 1)
+        summary(3) = rv_bound_output(summary(3), base + 2)
     end subroutine rv_bound_results
 
+
+    ! Solve the damped LM system on the feasible coordinates. Parameters at
+    ! a hard limit may move inward again when the gradient changes direction.
     subroutine rv_bounded_lm_step(matrix, rhs, a, ia, ma, ndim, leading, success)
         integer, intent(in) :: ma, ndim, leading, ia(ma)
-        real(8), intent(in) :: matrix(leading,leading), a(ma)
+        real(8), intent(in) :: matrix(leading, leading), a(ma)
         real(8), intent(inout) :: rhs(ma)
         logical, intent(out) :: success
-        real(8) :: reduced(200,200), residual(200), direction(200), solution(200)
+        real(8) :: reduced(200, 200), residual(200), direction(200), solution(200)
         real(8) :: low(200), high(200), target(200), alpha, fraction, violation, worst
         integer :: active(200), i, j, iteration, hit, release, rv_status
-        common /RVERROR/ rv_status
+        common / RVERROR / rv_status
 
         success = .false.
         j = 0
         do i = 1, ma
-            if (ia(i).eq.0) cycle
-            j = j+1
-            low(j) = rv_lower(i)-a(i)
-            high(j) = rv_upper(i)-a(i)
+            if (ia(i).eq.0) then
+                cycle
+            endif
+            j = j + 1
+            low(j) = rv_lower(i) - a(i)
+            high(j) = rv_upper(i) - a(i)
         enddo
         target(1:ndim) = rhs(1:ndim)
         solution = 0.d0
         active = 0
-        do iteration = 1, 10*ndim+10
-            reduced(1:ndim,1:ndim) = matrix(1:ndim,1:ndim)
-            residual(1:ndim) = target(1:ndim)-matmul(matrix(1:ndim,1:ndim),solution(1:ndim))
+        do iteration = 1, 10 * ndim + 10
+            reduced(1:ndim, 1:ndim) = matrix(1:ndim, 1:ndim)
+            residual(1:ndim) = target(1:ndim) - matmul(matrix(1:ndim, 1:ndim), solution(1:ndim))
             do i = 1, ndim
-                if (active(i).eq.0) cycle
-                reduced(i,1:ndim) = 0.d0
-                reduced(1:ndim,i) = 0.d0
-                reduced(i,i) = 1.d0
+                if (active(i).eq.0) then
+                    cycle
+                endif
+                reduced(i, 1:ndim) = 0.d0
+                reduced(1:ndim, i) = 0.d0
+                reduced(i, i) = 1.d0
                 residual(i) = 0.d0
             enddo
             direction = residual
             call rv_gaussj(reduced, ndim, 200, direction, 1, 1)
-            if (rv_status.ne.0) return
+            if (rv_status.ne.0) then
+                return
+            endif
             alpha = 1.d0
             hit = 0
             do i = 1, ndim
-                if (active(i).ne.0 .or. direction(i).eq.0.d0) cycle
-                if (direction(i)>0.d0) then
-                    fraction = (high(i)-solution(i))/direction(i)
-                else
-                    fraction = (low(i)-solution(i))/direction(i)
+                if (active(i).ne.0 .or. direction(i).eq.0.d0) then
+                    cycle
                 endif
-                if (fraction>=alpha) cycle
-                alpha = max(0.d0,fraction)
+                if (direction(i) > 0.d0) then
+                    fraction = (high(i) - solution(i)) / direction(i)
+                else
+                    fraction = (low(i) - solution(i)) / direction(i)
+                endif
+                if (fraction >= alpha) then
+                    cycle
+                endif
+                alpha = max(0.d0, fraction)
                 hit = i
             enddo
             solution(1:ndim) = max(low(1:ndim), &
-                min(high(1:ndim),solution(1:ndim)+alpha*direction(1:ndim)))
+                min(high(1:ndim), solution(1:ndim) + alpha * direction(1:ndim)))
             if (hit.ne.0) then
-                active(hit) = merge(1,-1,direction(hit)>0.d0)
+                active(hit) = merge(1, -1, direction(hit) > 0.d0)
                 cycle
             endif
-            residual(1:ndim) = target(1:ndim)-matmul(matrix(1:ndim,1:ndim),solution(1:ndim))
+            residual(1:ndim) = target(1:ndim) - matmul(matrix(1:ndim, 1:ndim), solution(1:ndim))
             worst = 1.d-10
             release = 0
             do i = 1, ndim
-                if (active(i).eq.0) cycle
-                violation = -active(i)*residual(i)/sqrt(max(abs(matrix(i,i)),1.d-30))
-                if (violation<=worst) cycle
+                if (active(i).eq.0) then
+                    cycle
+                endif
+                violation = -active(i) * residual(i) / sqrt(max(abs(matrix(i, i)), 1.d-30))
+                if (violation <= worst) then
+                    cycle
+                endif
                 worst = violation
                 release = i
             enddo
@@ -869,6 +1067,7 @@ subroutine kepfit_amoeba(epsil, deltat, amoebastarts, &
     enddo
 
     opt_active=.false.
+    call rv_canonicalize_signed(a, ma)
     if (amoebastarts.gt.0 .and. mfit.gt.0) then
         opt_covariance_active = .true.
         call simplex_covariance(0, ndata, x, y, sig, ts, a, ia, ma, mfit, &
@@ -1237,6 +1436,7 @@ subroutine kepfit_lm(epsil, deltat, amoebastarts, &
     endif
 
     opt_active=.false.
+    call rv_canonicalize_signed(a, ma)
     alamda = 0.d0
     if (amoebastarts.gt.0 .and. .not.deadline_reached()) then
         call MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, MMAX, &
@@ -1547,6 +1747,7 @@ subroutine dynfit_amoeba(epsil, deltat, amoebastarts, &
     
 
     opt_active=.false.
+    call rv_canonicalize_signed(a, ma)
     if (amoebastarts.gt.0 .and. mfit.gt.0) then
         opt_covariance_active = .true.
         call simplex_covariance(1, ndata, t, ys, sigs, ts, a, ia, ma, mfit, &
@@ -1779,6 +1980,7 @@ subroutine dynfit_lm(epsil, deltat, amoebastarts, &
 
     !*******final output******************
     opt_active=.false.
+    call rv_canonicalize_signed(a, ma)
     alamda = 0.d0
 
     if (amoebastarts.gt.0 .and. .not.deadline_reached()) then
@@ -1845,6 +2047,7 @@ subroutine compute_abs_loglik_kep(ndata, x, y, a2, dyda, ma, mfit, ts, &
         enddo
     endif
   
+    call rv_canonicalize_signed(a3, ma)
     call rv_prior_terms(a3, ma, penalty, prior_gradient, prior_curvature, prior_valid)
     if (.not.prior_valid) then
         loglik = huge(1.d0)/100.d0
@@ -1924,6 +2127,7 @@ subroutine compute_abs_loglik_dyn(ndata, x, y, a2, ma, mfit, ts, &
     if (opt_active .or. opt_covariance_active) opt_evals = opt_evals+1
     loglik = 0.d0
 
+    call rv_canonicalize_signed(a3, ma)
     call rv_prior_terms(a3, ma, penalty, prior_gradient, prior_curvature, prior_valid)
     if (.not.prior_valid) then
         loglik = huge(1.d0)/100.d0
@@ -4377,6 +4581,7 @@ subroutine MRQMIN_dynamo (x, y, sig, ndata, a, ia, ma, ts, covar, alpha, &
         endif
     enddo
 
+    call rv_canonicalize_signed(atry, ma)
     call MRQCOF_dynamo (x, y, sig, ndata, atry, ia, ma, &
             ts, covar, da, nca, chisq, funcs, loglik, jitt, hkl)
 
@@ -4494,6 +4699,7 @@ subroutine MRQMIN_dynlm (x, ts, y, sig, ndata, a, ia, ma, covar, alpha, &
         endif
     enddo
 
+    call rv_canonicalize_signed(atry, ma)
     call MRQCOF_dynlm (x, ts, y, sig, ndata, atry, ia, ma, covar, da, &
             nca, chisq, funcs, loglik, jitt, epsil, deltat, hkl, coplar_inc, &
         dynamical_planets)
@@ -6582,12 +6788,12 @@ subroutine rv_transit_model(times, dataset, planets, stellar_radius, epoch, &
         ld_laws, set_parameters, exposure, samples, nquad, &
         rv, flux, model_flux, jitter, planet_radius, status, nobs, npl)
     implicit none
-    integer, intent(in) :: nobs,npl,nquad,dataset(nobs),ld_laws(60),samples(60)
-    real(8), intent(in) :: times(nobs),planets(npl,9),stellar_radius,epoch
-    real(8), intent(in) :: set_parameters(60,6),exposure(60)
-    real(8), intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
+    integer, intent(in) :: nobs, npl, nquad, dataset(nobs), ld_laws(60), samples(60)
+    real(8), intent(in) :: times(nobs), planets(npl, 9), stellar_radius, epoch
+    real(8), intent(in) :: set_parameters(60, 6), exposure(60)
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
     integer, intent(out) :: status
-    real(8) :: rv_parts(nobs,npl)
+    real(8) :: rv_parts(nobs, npl)
     call rv_transit_model_parts(times, dataset, planets, stellar_radius, epoch, &
         ld_laws, set_parameters, exposure, samples, nquad, &
         rv, flux, model_flux, jitter, planet_radius, &
@@ -6599,329 +6805,487 @@ subroutine rv_transit_model_parts(times, dataset, planets, stellar_radius, epoch
         rv, flux, model_flux, jitter, planet_radius, rv_parts, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer, intent(in) :: nobs,npl,nquad,dataset(nobs),ld_laws(60),samples(60)
-    real(8), intent(in) :: times(nobs),planets(npl,9),stellar_radius,epoch
-    real(8), intent(in) :: set_parameters(60,6),exposure(60)
-    real(8), intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
-    real(8), intent(out) :: rv_parts(nobs,npl)
+    integer, intent(in) :: nobs, npl, nquad, dataset(nobs), ld_laws(60), samples(60)
+    real(8), intent(in) :: times(nobs), planets(npl, 9), stellar_radius, epoch
+    real(8), intent(in) :: set_parameters(60, 6), exposure(60)
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
+    real(8), intent(out) :: rv_parts(nobs, npl)
     integer, intent(out) :: status
-    real(8), parameter :: pi=3.1415926535897932384626433832795d0
-    real(8) :: gx(nquad),gw(nquad),ld_coeff(4),norm,norms(60),time,anomaly,ecc,omega,inc,node
-    real(8) :: ea,lo,hi,residual,trial,den,sq,x,y,xx,yy,zz,cf,sf,rv_sum,flux_sum
-    real(8) :: distances(9),sizes(9),angles(9)
-    real(8) :: cw(npl),sw(npl),ci(npl),si(npl),sqecc(npl),phase0(npl),lambda0(npl),motion(npl),nodes(npl)
-    real(8) :: theta,ct,st,ce,se
-    integer :: i,j,k,s,d,n,law
-    status=1; rv_parts=0.d0; rv=0.d0; flux=1.d0; model_flux=1.d0; jitter=0.d0; planet_radius=0.d0
-    if(nobs<0 .or. npl<0 .or. npl>9 .or. nquad<16 .or. nquad>1024) return
-    if(.not.all(ieee_is_finite(times)) .or. .not.all(ieee_is_finite(planets))) return
-    if(.not.all(ieee_is_finite(set_parameters)) .or. .not.all(ieee_is_finite(exposure))) return
-    if(.not.ieee_is_finite(stellar_radius) .or. .not.ieee_is_finite(epoch)) return
-    if(stellar_radius<=0.d0 .or. any(dataset<1) .or. any(dataset>60)) return
-    if(any(ld_laws<0) .or. any(ld_laws>6) .or. any(samples<1) .or. any(samples>1001)) return
-    if(any(exposure<0.d0) .or. any(set_parameters(:,2)<0.d0)) return
-    if(any(planets(:,1)<0.d0) .or. any(planets(:,2)<=0.d0)) return
-    if(any(planets(:,3)<0.d0) .or. any(planets(:,3)>=1.d0)) return
-    if(any(planets(:,6)<0.d0) .or. any(planets(:,6)>180.d0)) return
-    if(any(planets(:,8)<=0.d0) .or. any(planets(:,9)<0.d0)) return
-    call rv_transit_quadrature(nquad,gx,gw)
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+    real(8) :: gx(nquad), gw(nquad), ld_coeff(4), norm, norms(60), time, anomaly, ecc, omega, inc, node
+    real(8) :: ea, lo, hi, residual, trial, den, sq, x, y, xx, yy, zz, cf, sf, rv_sum, flux_sum
+    real(8) :: distances(9), sizes(9), angles(9)
+    real(8) :: cw(npl), sw(npl), ci(npl), si(npl), sqecc(npl), phase0(npl), lambda0(npl), motion(npl), nodes(npl)
+    real(8) :: theta, ct, st, ce, se
+    integer :: i, j, k, s, d, n, law
+    status = 1
+    rv_parts = 0.d0
+    rv = 0.d0
+    flux = 1.d0
+    model_flux = 1.d0
+    jitter = 0.d0
+    planet_radius = 0.d0
+    if (nobs < 0 .or. npl < 0 .or. npl > 9 .or. nquad < 16 .or. nquad > 1024) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(times)) .or. .not.all(ieee_is_finite(planets))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(set_parameters)) .or. .not.all(ieee_is_finite(exposure))) then
+        return
+    endif
+    if (.not.ieee_is_finite(stellar_radius) .or. .not.ieee_is_finite(epoch)) then
+        return
+    endif
+    if (stellar_radius <= 0.d0 .or. any(dataset < 1) .or. any(dataset > 60)) then
+        return
+    endif
+    if (any(ld_laws < 0) .or. any(ld_laws > 6) .or. any(samples < 1) .or. any(samples > 1001)) then
+        return
+    endif
+    if (any(exposure < 0.d0) .or. any(set_parameters(:, 2) < 0.d0)) then
+        return
+    endif
+    if (any(planets(:, 1) < 0.d0) .or. any(planets(:, 2) <= 0.d0)) then
+        return
+    endif
+    if (any(planets(:, 3) < 0.d0) .or. any(planets(:, 3) >= 1.d0)) then
+        return
+    endif
+    if (any(planets(:, 6) < 0.d0) .or. any(planets(:, 6) > 180.d0)) then
+        return
+    endif
+    if (any(planets(:, 8) <= 0.d0) .or. any(planets(:, 9) < 0.d0)) then
+        return
+    endif
+    call rv_transit_quadrature(nquad, gx, gw)
     ! Validate profiles before filling any observation model, including unused slots.
-    do d=1,60
-        ld_coeff=set_parameters(d,3:6)
-        call rv_transit_profile(ld_laws(d),ld_coeff,norms(d),status)
-        if(status/=0) return
+    do d = 1, 60
+        ld_coeff = set_parameters(d, 3:6)
+        call rv_transit_profile(ld_laws(d), ld_coeff, norms(d), status)
+        if (status /= 0) then
+            return
+        endif
     enddo
-    planet_radius=planets(:,9)*stellar_radius
-    do j=1,npl
-        omega=planets(j,4)*pi/180.d0; inc=planets(j,6)*pi/180.d0
-        cw(j)=cos(omega); sw(j)=sin(omega); ci(j)=cos(inc); si(j)=sin(inc)
-        sqecc(j)=sqrt(1.d0-planets(j,3)**2)
-        phase0(j)=modulo(planets(j,5)*pi/180.d0,2.d0*pi)
-        lambda0(j)=phase0(j)+omega; motion(j)=2.d0*pi/planets(j,2)
-        nodes(j)=planets(j,7)*pi/180.d0
+    planet_radius = planets(:, 9) * stellar_radius
+    do j = 1, npl
+        omega = planets(j, 4) * pi / 180.d0
+        inc = planets(j, 6) * pi / 180.d0
+        cw(j) = cos(omega)
+        sw(j) = sin(omega)
+        ci(j) = cos(inc)
+        si(j) = sin(inc)
+        sqecc(j) = sqrt(1.d0 - planets(j, 3) ** 2)
+        phase0(j) = modulo(planets(j, 5) * pi / 180.d0, 2.d0 * pi)
+        lambda0(j) = phase0(j) + omega
+        motion(j) = 2.d0 * pi / planets(j, 2)
+        nodes(j) = planets(j, 7) * pi / 180.d0
     enddo
-    do i=1,nobs
-        d=dataset(i); law=ld_laws(d); ld_coeff=set_parameters(d,3:6)
-        norm=norms(d)
-        rv_sum=0.d0; flux_sum=0.d0
-        do s=1,samples(d)
-            time=times(i)-epoch
-            if(samples(d)>1) time=time+exposure(d)*((s-1.d0)/(samples(d)-1.d0)-0.5d0)
-            n=0
-            do j=1,npl
-                ecc=planets(j,3)
-                if(ecc==0.d0) then
+    do i = 1, nobs
+        d = dataset(i)
+        law = ld_laws(d)
+        ld_coeff = set_parameters(d, 3:6)
+        norm = norms(d)
+        rv_sum = 0.d0
+        flux_sum = 0.d0
+        do s = 1, samples(d)
+            time = times(i) - epoch
+            if (samples(d) > 1) then
+                time = time + exposure(d) * ((s - 1.d0) / (samples(d) - 1.d0) - 0.5d0)
+            endif
+            n = 0
+            do j = 1, npl
+                ecc = planets(j, 3)
+                if (ecc == 0.d0) then
                     ! Circular orbits need no eccentric anomaly solve or
                     ! per-sample rotation of the orbital-plane coordinates.
-                    theta=lambda0(j)+motion(j)*modulo(time,planets(j,2))
-                    ct=cos(theta); st=sin(theta)
-                    trial=planets(j,1)*ct
-                    xx=planets(j,8)*ct; yy=planets(j,8)*st*ci(j); zz=planets(j,8)*st*si(j)
+                    theta = lambda0(j) + motion(j) * modulo(time, planets(j, 2))
+                    ct = cos(theta)
+                    st = sin(theta)
+                    trial = planets(j, 1) * ct
+                    xx = planets(j, 8) * ct
+                    yy = planets(j, 8) * st * ci(j)
+                    zz = planets(j, 8) * st * si(j)
                 else
-                    anomaly=modulo(phase0(j)+motion(j)*modulo(time,planets(j,2))+pi,2.d0*pi)-pi
-                    lo=-pi; hi=pi; ea=anomaly
-                    do k=1,100
-                        se=sin(ea); ce=cos(ea)
-                        residual=ea-ecc*se-anomaly
-                        if(abs(residual)<2.d-15) exit
-                        if(residual<0.d0) then
-                            lo=ea
-                        else
-                            hi=ea
+                    anomaly = modulo(phase0(j) + motion(j) * modulo(time, planets(j, 2)) + pi, 2.d0 * pi) - pi
+                    lo = -pi
+                    hi = pi
+                    ea = anomaly
+                    do k = 1, 100
+                        se = sin(ea)
+                        ce = cos(ea)
+                        residual = ea - ecc * se - anomaly
+                        if (abs(residual) < 2.d-15) then
+                            exit
                         endif
-                        trial=ea-residual/(1.d0-ecc*ce)
-                        if(trial<=lo .or. trial>=hi) trial=0.5d0*(lo+hi)
-                        ea=trial
+                        if (residual < 0.d0) then
+                            lo = ea
+                        else
+                            hi = ea
+                        endif
+                        trial = ea - residual / (1.d0 - ecc * ce)
+                        if (trial <= lo .or. trial >= hi) then
+                            trial = 0.5d0 * (lo + hi)
+                        endif
+                        ea = trial
                     enddo
-                    if(k>100) then
-                        status=2; return
+                    if (k > 100) then
+                        status = 2
+                        return
                     endif
-                    den=1.d0-ecc*ce
-                    cf=(ce-ecc)/den; sf=sqecc(j)*se/den
-                    trial=planets(j,1)*(cw(j)*(cf+ecc)-sw(j)*sf)
-                    x=planets(j,8)*(ce-ecc); y=planets(j,8)*sqecc(j)*se
-                    xx=x*cw(j)-y*sw(j)
-                    yy=(x*sw(j)+y*cw(j))*ci(j); zz=(x*sw(j)+y*cw(j))*si(j)
+                    den = 1.d0 - ecc * ce
+                    cf = (ce - ecc) / den
+                    sf = sqecc(j) * se / den
+                    trial = planets(j, 1) * (cw(j) * (cf + ecc) - sw(j) * sf)
+                    x = planets(j, 8) * (ce - ecc)
+                    y = planets(j, 8) * sqecc(j) * se
+                    xx = x * cw(j) - y * sw(j)
+                    yy = (x * sw(j) + y * cw(j)) * ci(j)
+                    zz = (x * sw(j) + y * cw(j)) * si(j)
                 endif
-                rv_sum=rv_sum+trial; rv_parts(i,j)=rv_parts(i,j)+trial/samples(d)
-                if(zz<=0.d0 .or. planets(j,9)==0.d0) cycle
-                if(sqrt(xx*xx+yy*yy)>=1.d0+planets(j,9)) cycle
-                n=n+1; distances(n)=sqrt(xx*xx+yy*yy); sizes(n)=planets(j,9)
-                angles(n)=atan2(yy,xx)+nodes(j)
+                rv_sum = rv_sum + trial
+                rv_parts(i, j) = rv_parts(i, j) + trial / samples(d)
+                if (zz <= 0.d0 .or. planets(j, 9) == 0.d0) then
+                    cycle
+                endif
+                if (sqrt(xx * xx + yy * yy) >= 1.d0 + planets(j, 9)) then
+                    cycle
+                endif
+                n = n + 1
+                distances(n) = sqrt(xx * xx + yy * yy)
+                sizes(n) = planets(j, 9)
+                angles(n) = atan2(yy, xx) + nodes(j)
             enddo
-            call rv_transit_disk(n,distances(1:n),sizes(1:n),angles(1:n), &
-                law,ld_coeff,nquad,gx,gw,norm,trial)
-            flux_sum=flux_sum+trial
+            call rv_transit_disk(n, distances(1:n), sizes(1:n), angles(1:n), &
+                law, ld_coeff, nquad, gx, gw, norm, trial)
+            flux_sum = flux_sum + trial
         enddo
-        rv(i)=rv_sum/samples(d); flux(i)=flux_sum/samples(d)
+        rv(i) = rv_sum / samples(d)
+        flux(i) = flux_sum / samples(d)
         ! GUI convention compares observed_flux + offset with physical flux.
-        model_flux(i)=flux(i)-set_parameters(d,1); jitter(i)=set_parameters(d,2)
+        model_flux(i) = flux(i) - set_parameters(d, 1)
+        jitter(i) = set_parameters(d, 2)
     enddo
-    status=0
+    status = 0
 end subroutine rv_transit_model_parts
 
 ! Shared limb-darkening validation and normalization for both orbit models.
-subroutine rv_transit_profile(law,ld_coeff,norm,status)
+subroutine rv_transit_profile(law, ld_coeff, norm, status)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
     integer, intent(in) :: law
     real(8), intent(in) :: ld_coeff(4)
     real(8), intent(out) :: norm
     integer, intent(out) :: status
-    integer :: iteration,k
-    real(8) :: mu,v,rv_transit_intensity
+    integer :: iteration, k
+    real(8) :: mu, v, rv_transit_intensity
     external :: rv_transit_intensity
-    status=1; norm=0.d0
-    if(law<0 .or. law>6 .or. .not.all(ieee_is_finite(ld_coeff))) return
-    if(law==6 .and. ld_coeff(2)<=0.d0) return
+    status = 1
+    norm = 0.d0
+    if (law < 0 .or. law > 6 .or. .not.all(ieee_is_finite(ld_coeff))) then
+        return
+    endif
+    if (law == 6 .and. ld_coeff(2) <= 0.d0) then
+        return
+    endif
         select case(law)
-        case(0); norm=1.d0
-        case(1); norm=1.d0-ld_coeff(1)/3.d0
-        case(2); norm=1.d0-ld_coeff(1)/3.d0-ld_coeff(2)/6.d0
-        case(3); norm=1.d0
-            do iteration=1,4
-                norm=norm-ld_coeff(iteration)*iteration/(iteration+4.d0)
+        case(0)
+        norm = 1.d0
+        case(1)
+        norm = 1.d0 - ld_coeff(1) / 3.d0
+        case(2)
+        norm = 1.d0 - ld_coeff(1) / 3.d0 - ld_coeff(2) / 6.d0
+        case(3)
+        norm = 1.d0
+            do iteration = 1, 4
+                norm = norm - ld_coeff(iteration) * iteration / (iteration + 4.d0)
             enddo
-        case(4); norm=1.d0-ld_coeff(1)/3.d0-ld_coeff(2)/5.d0
-        case(5); norm=1.d0-ld_coeff(1)/3.d0+2.d0*ld_coeff(2)/9.d0
-        case(6); norm=1.d0-ld_coeff(1)*ld_coeff(2)/(ld_coeff(2)+2.d0)
+        case(4)
+        norm = 1.d0 - ld_coeff(1) / 3.d0 - ld_coeff(2) / 5.d0
+        case(5)
+        norm = 1.d0 - ld_coeff(1) / 3.d0 + 2.d0 * ld_coeff(2) / 9.d0
+        case(6)
+        norm = 1.d0 - ld_coeff(1) * ld_coeff(2) / (ld_coeff(2) + 2.d0)
         end select
-    if(.not.ieee_is_finite(norm) .or. norm<=0.d0) return
-    if(law<=2) then
-        v=1.d0-ld_coeff(1)
-        if(law==0) v=1.d0
-        if(law==2) v=v-ld_coeff(2)
-        if(v<-1.d-12) return
-        if(law==2 .and. ld_coeff(2)<0.d0) then
-            mu=-ld_coeff(1)/(2.d0*ld_coeff(2))
-            if(mu>0.d0 .and. mu<1.d0) then
-                v=1.d0-ld_coeff(1)*mu-ld_coeff(2)*mu*mu
-                if(v<-1.d-12) return
+    if (.not.ieee_is_finite(norm) .or. norm <= 0.d0) then
+        return
+    endif
+    if (law <= 2) then
+        v = 1.d0 - ld_coeff(1)
+        if (law == 0) then
+            v = 1.d0
+        endif
+        if (law == 2) then
+            v = v - ld_coeff(2)
+        endif
+        if (v < - 1.d-12) then
+            return
+        endif
+        if (law == 2 .and. ld_coeff(2) < 0.d0) then
+            mu = -ld_coeff(1) / (2.d0 * ld_coeff(2))
+            if (mu > 0.d0 .and. mu < 1.d0) then
+                v = 1.d0 - ld_coeff(1) * mu - ld_coeff(2) * mu * mu
+                if (v < - 1.d-12) then
+                    return
+                endif
             endif
         endif
-        status=0; return
+        status = 0
+        return
     endif
-    do k=0,1000
-        mu=k/1000.d0; v=rv_transit_intensity(law,ld_coeff,mu)
-        if(.not.ieee_is_finite(v) .or. v<-1.d-12) return
+    do k = 0, 1000
+        mu = k / 1000.d0
+        v = rv_transit_intensity(law, ld_coeff, mu)
+        if (.not.ieee_is_finite(v) .or. v < - 1.d-12) then
+            return
+        endif
     enddo
-    status=0
+    status = 0
 end subroutine rv_transit_profile
 
-real(8) function rv_transit_intensity(law,ld_coeff,mu) result(v)
+real(8) function rv_transit_intensity(law, ld_coeff, mu) result(v)
         implicit none
-        integer,intent(in) :: law
-        real(8),intent(in) :: ld_coeff(4)
-        real(8),intent(in) :: mu
+        integer, intent(in) :: law
+        real(8), intent(in) :: ld_coeff(4)
+        real(8), intent(in) :: mu
         integer :: k
         select case(law)
-        case(0); v=1.d0
-        case(1); v=1.d0-ld_coeff(1)*(1.d0-mu)
-        case(2); v=1.d0-ld_coeff(1)*(1.d0-mu)-ld_coeff(2)*(1.d0-mu)**2
-        case(3); v=1.d0
-            do k=1,4
-                v=v-ld_coeff(k)*(1.d0-mu**(0.5d0*k))
+        case(0)
+        v = 1.d0
+        case(1)
+        v = 1.d0 - ld_coeff(1) * (1.d0 - mu)
+        case(2)
+        v = 1.d0 - ld_coeff(1) * (1.d0 - mu) - ld_coeff(2) * (1.d0 - mu) ** 2
+        case(3)
+        v = 1.d0
+            do k = 1, 4
+                v = v - ld_coeff(k) * (1.d0 - mu ** (0.5d0 * k))
             enddo
-        case(4); v=1.d0-ld_coeff(1)*(1.d0-mu)-ld_coeff(2)*(1.d0-sqrt(mu))
-        case(5); v=1.d0-ld_coeff(1)*(1.d0-mu)
-            if(mu>0.d0) v=v-ld_coeff(2)*mu*log(mu)
-        case(6); v=1.d0-ld_coeff(1)*(1.d0-mu**ld_coeff(2))
+        case(4)
+        v = 1.d0 - ld_coeff(1) * (1.d0 - mu) - ld_coeff(2) * (1.d0 - sqrt(mu))
+        case(5)
+        v = 1.d0 - ld_coeff(1) * (1.d0 - mu)
+            if (mu > 0.d0) then
+                v = v - ld_coeff(2) * mu * log(mu)
+            endif
+        case(6)
+        v = 1.d0 - ld_coeff(1) * (1.d0 - mu ** ld_coeff(2))
         end select
 end function rv_transit_intensity
 
 
-subroutine rv_transit_quadrature(nquad,gx,gw)
+subroutine rv_transit_quadrature(nquad, gx, gw)
         implicit none
-        integer,intent(in) :: nquad
-        real(8),intent(out) :: gx(nquad),gw(nquad)
-        real(8),parameter :: pi=3.1415926535897932384626433832795d0
-        integer,save :: cached_order=0
-        real(8),save :: cached_x(1024),cached_w(1024)
+        integer, intent(in) :: nquad
+        real(8), intent(out) :: gx(nquad), gw(nquad)
+        real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+        integer, save :: cached_order = 0
+        real(8), save :: cached_x(1024), cached_w(1024)
         integer :: iteration
-        integer :: k,l
-        real(8) :: a,b,p1,p2,p3,derivative
-        if(nquad==cached_order) then
-            gx=cached_x(1:nquad); gw=cached_w(1:nquad); return
+        integer :: k, l
+        real(8) :: a, b, p1, p2, p3, derivative
+        if (nquad == cached_order) then
+            gx = cached_x(1:nquad)
+            gw = cached_w(1:nquad)
+            return
         endif
-        do k=1,(nquad+1)/2
-            a=cos(pi*(k-0.25d0)/(nquad+0.5d0))
-            do l=1,100
-                p1=1.d0; p2=0.d0
-                do iteration=1,nquad
-                    p3=p2; p2=p1
-                    p1=((2.d0*iteration-1.d0)*a*p2-(iteration-1.d0)*p3)/iteration
+        do k = 1, (nquad + 1) / 2
+            a = cos(pi * (k - 0.25d0) / (nquad + 0.5d0))
+            do l = 1, 100
+                p1 = 1.d0
+                p2 = 0.d0
+                do iteration = 1, nquad
+                    p3 = p2
+                    p2 = p1
+                    p1 = ((2.d0 * iteration - 1.d0) * a * p2 - (iteration - 1.d0) * p3) / iteration
                 enddo
-                derivative=nquad*(a*p1-p2)/(a*a-1.d0)
-                b=a; a=b-p1/derivative
-                if(abs(a-b)<2.d-15) exit
+                derivative = nquad * (a * p1 - p2) / (a * a - 1.d0)
+                b = a
+                a = b - p1 / derivative
+                if (abs(a - b) < 2.d-15) then
+                    exit
+                endif
             enddo
-            gx(k)=-a; gx(nquad+1-k)=a
-            gw(k)=2.d0/((1.d0-a*a)*derivative**2); gw(nquad+1-k)=gw(k)
+            gx(k) = -a
+            gx(nquad + 1 - k) = a
+            gw(k) = 2.d0 / ((1.d0 - a * a) * derivative ** 2)
+            gw(nquad + 1 - k) = gw(k)
         enddo
-        cached_x(1:nquad)=gx; cached_w(1:nquad)=gw; cached_order=nquad
+        cached_x(1:nquad) = gx
+        cached_w(1:nquad) = gw
+        cached_order = nquad
 end subroutine rv_transit_quadrature
 
 
 ! The same annular occultation integral is used by Keplerian and N-body models.
-subroutine rv_transit_disk(n,d,p,phi,law,ld_coeff,nquad,gx,gw,norm,value)
+subroutine rv_transit_disk(n, d, p, phi, law, ld_coeff, nquad, gx, gw, norm, value)
     implicit none
-    integer,intent(in) :: n,law,nquad
-    real(8),intent(in) :: d(n),p(n),phi(n),ld_coeff(4),gx(nquad),gw(nquad),norm
-    real(8),intent(out) :: value
-    real(8),parameter :: pi=3.1415926535897932384626433832795d0
-    real(8) :: rv_transit_intensity,linear,quadratic
+    integer, intent(in) :: n, law, nquad
+    real(8), intent(in) :: d(n), p(n), phi(n), ld_coeff(4), gx(nquad), gw(nquad), norm
+    real(8), intent(out) :: value
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+    real(8) :: rv_transit_intensity, linear, quadratic
     logical :: analytic_ok
     external :: rv_transit_intensity
-    if(n==1 .and. (law==1 .or. law==2)) then
-        linear=ld_coeff(1); quadratic=0.d0
-        if(law==2) quadratic=ld_coeff(2)
-        call rv_transit_quadratic(d(1),p(1),linear,quadratic,value,analytic_ok)
-        if(analytic_ok) return
-    endif
-    value=disk_flux(n,d,p,phi)
-contains
-    real(8) function disk_flux(n,d,p,phi) result(value)
-        integer,intent(in) :: n
-        real(8),intent(in) :: d(n),p(n),phi(n)
-        real(8) :: edges(20),lo,hi,r,theta,jac,blocked,total,tmp,mu,area,ca,cb
-        integer :: k,l,m,ne
-        value=1.d0
-        if(n==0) return
-        if(n==1 .and. law==0) then
-            if(d(1)>=1.d0+p(1) .or. p(1)==0.d0) return
-            if(d(1)<=abs(1.d0-p(1))) then
-                value=1.d0-min(1.d0,p(1)**2); return
-            endif
-            ca=max(-1.d0,min(1.d0,(d(1)**2+1.d0-p(1)**2)/(2.d0*d(1))))
-            cb=max(-1.d0,min(1.d0,(d(1)**2+p(1)**2-1.d0)/(2.d0*d(1)*p(1))))
-            area=acos(ca)+p(1)**2*acos(cb)-0.5d0*sqrt(max(0.d0, &
-                (-d(1)+1.d0+p(1))*(d(1)+1.d0-p(1))*(d(1)-1.d0+p(1))*(d(1)+1.d0+p(1))))
-            value=max(0.d0,min(1.d0,1.d0-area/pi)); return
+    if (n == 1 .and. (law == 1 .or. law == 2)) then
+        linear = ld_coeff(1)
+        quadratic = 0.d0
+        if (law == 2) then
+            quadratic = ld_coeff(2)
         endif
-        edges=0.d0; edges(2)=1.d0; ne=2
-        do k=1,n
-            ne=ne+1; edges(ne)=max(0.d0,min(1.d0,abs(d(k)-p(k))))
-            ne=ne+1; edges(ne)=max(0.d0,min(1.d0,d(k)+p(k)))
+        call rv_transit_quadratic(d(1), p(1), linear, quadratic, value, analytic_ok)
+        if (analytic_ok) then
+            return
+        endif
+    endif
+    value = disk_flux(n, d, p, phi)
+contains
+    real(8) function disk_flux(n, d, p, phi) result(value)
+        integer, intent(in) :: n
+        real(8), intent(in) :: d(n), p(n), phi(n)
+        real(8) :: edges(20), lo, hi, r, theta, jac, blocked, total, tmp, mu, area, ca, cb
+        integer :: k, l, m, ne
+        value = 1.d0
+        if (n == 0) then
+            return
+        endif
+        if (n == 1 .and. law == 0) then
+            if (d(1) >= 1.d0 + p(1) .or. p(1) == 0.d0) then
+                return
+            endif
+            if (d(1) <= abs(1.d0 - p(1))) then
+                value = 1.d0 - min(1.d0, p(1) ** 2)
+                return
+            endif
+            ca = max( -1.d0, min(1.d0, (d(1) ** 2 + 1.d0 - p(1) ** 2) / (2.d0 * d(1))))
+            cb = max( -1.d0, min(1.d0, (d(1) ** 2 + p(1) ** 2 - 1.d0) / (2.d0 * d(1) * p(1))))
+            area = acos(ca) + p(1) ** 2 * acos(cb) - 0.5d0 * sqrt(max(0.d0, &
+                ( -d(1) + 1.d0 + p(1)) * (d(1) + 1.d0 - p(1)) * (d(1) - 1.d0 + p(1)) * (d(1) + 1.d0 + p(1))))
+            value = max(0.d0, min(1.d0, 1.d0 - area / pi))
+            return
+        endif
+        edges = 0.d0
+        edges(2) = 1.d0
+        ne = 2
+        do k = 1, n
+            ne = ne + 1
+            edges(ne) = max(0.d0, min(1.d0, abs(d(k) - p(k))))
+            ne = ne + 1
+            edges(ne) = max(0.d0, min(1.d0, d(k) + p(k)))
         enddo
-        do k=2,ne
-            tmp=edges(k); l=k-1
-            do while(l>=1)
-                if(edges(l)<=tmp) exit
-                edges(l+1)=edges(l); l=l-1
+        do k = 2, ne
+            tmp = edges(k)
+            l = k - 1
+            do while (l >= 1)
+                if (edges(l) <= tmp) then
+                    exit
+                endif
+                edges(l + 1) = edges(l)
+                l = l - 1
             enddo
-            edges(l+1)=tmp
+            edges(l + 1) = tmp
         enddo
-        total=0.d0
-        do k=1,ne-1
-            lo=edges(k); hi=edges(k+1)
-            if(hi<=lo) cycle
-            do m=1,nquad
-                theta=(gx(m)+1.d0)*pi/4.d0
-                r=lo+(hi-lo)*sin(theta)**2
-                jac=(hi-lo)*sin(2.d0*theta)*pi/4.d0
-                mu=sqrt(max(0.d0,1.d0-r*r))
-                blocked=arc_union(r,n,d,p,phi)
-                total=total+gw(m)*2.d0*r*rv_transit_intensity(law,ld_coeff,mu)*blocked*jac
+        total = 0.d0
+        do k = 1, ne - 1
+            lo = edges(k)
+            hi = edges(k + 1)
+            if (hi <= lo) then
+                cycle
+            endif
+            do m = 1, nquad
+                theta = (gx(m) + 1.d0) * pi / 4.d0
+                r = lo + (hi - lo) * sin(theta) ** 2
+                jac = (hi - lo) * sin(2.d0 * theta) * pi / 4.d0
+                mu = sqrt(max(0.d0, 1.d0 - r * r))
+                blocked = arc_union(r, n, d, p, phi)
+                total = total + gw(m) * 2.d0 * r * rv_transit_intensity(law, ld_coeff, mu) * blocked * jac
             enddo
         enddo
-        value=max(0.d0,min(1.d0,1.d0-total/norm))
+        value = max(0.d0, min(1.d0, 1.d0 - total / norm))
     end function
 
-    real(8) function arc_union(r,n,d,p,phi) result(fraction)
-        integer,intent(in) :: n
-        real(8),intent(in) :: r,d(n),p(n),phi(n)
-        real(8) :: starts(18),ends(18),half,centre,a,b,tmp,lo,hi,length
-        integer :: k,l,ns
-        ns=0; fraction=0.d0
-        do k=1,n
-            if(p(k)>=r+d(k)) then
-                fraction=1.d0; return
+    real(8) function arc_union(r, n, d, p, phi) result(fraction)
+        integer, intent(in) :: n
+        real(8), intent(in) :: r, d(n), p(n), phi(n)
+        real(8) :: starts(18), ends(18), half, centre, a, b, tmp, lo, hi, length
+        integer :: k, l, ns
+        ns = 0
+        fraction = 0.d0
+        do k = 1, n
+            if (p(k) >= r + d(k)) then
+                fraction = 1.d0
+                return
             endif
-            if(d(k)>=r+p(k) .or. r>=d(k)+p(k)) cycle
-            half=acos(max(-1.d0,min(1.d0,(r*r+d(k)**2-p(k)**2)/(2.d0*r*d(k)))))
-            centre=modulo(phi(k),2.d0*pi); a=centre-half; b=centre+half
-            if(a<0.d0) then
-                ns=ns+1; starts(ns)=a+2.d0*pi; ends(ns)=2.d0*pi; a=0.d0
+            if (d(k) >= r + p(k) .or. r >= d(k) + p(k)) then
+                cycle
             endif
-            if(b>2.d0*pi) then
-                ns=ns+1; starts(ns)=0.d0; ends(ns)=b-2.d0*pi; b=2.d0*pi
+            half = acos(max( -1.d0, min(1.d0, (r * r + d(k) ** 2 - p(k) ** 2) / (2.d0 * r * d(k)))))
+            centre = modulo(phi(k), 2.d0 * pi)
+            a = centre - half
+            b = centre + half
+            if (a < 0.d0) then
+                ns = ns + 1
+                starts(ns) = a + 2.d0 * pi
+                ends(ns) = 2.d0 * pi
+                a = 0.d0
             endif
-            ns=ns+1; starts(ns)=a; ends(ns)=b
+            if (b > 2.d0 * pi) then
+                ns = ns + 1
+                starts(ns) = 0.d0
+                ends(ns) = b - 2.d0 * pi
+                b = 2.d0 * pi
+            endif
+            ns = ns + 1
+            starts(ns) = a
+            ends(ns) = b
         enddo
-        if(ns==0) return
-        do k=2,ns
-            a=starts(k); b=ends(k); l=k-1
-            do while(l>=1)
-                if(starts(l)<=a) exit
-                starts(l+1)=starts(l); ends(l+1)=ends(l); l=l-1
+        if (ns == 0) then
+            return
+        endif
+        do k = 2, ns
+            a = starts(k)
+            b = ends(k)
+            l = k - 1
+            do while (l >= 1)
+                if (starts(l) <= a) then
+                    exit
+                endif
+                starts(l + 1) = starts(l)
+                ends(l + 1) = ends(l)
+                l = l - 1
             enddo
-            starts(l+1)=a; ends(l+1)=b
+            starts(l + 1) = a
+            ends(l + 1) = b
         enddo
-        length=0.d0; lo=starts(1); hi=ends(1)
-        do k=2,ns
-            if(starts(k)>hi) then
-                length=length+hi-lo; lo=starts(k); hi=ends(k)
+        length = 0.d0
+        lo = starts(1)
+        hi = ends(1)
+        do k = 2, ns
+            if (starts(k) > hi) then
+                length = length + hi - lo
+                lo = starts(k)
+                hi = ends(k)
             else
-                hi=max(hi,ends(k))
+                hi = max(hi, ends(k))
             endif
         enddo
-        fraction=(length+hi-lo)/(2.d0*pi)
+        fraction = (length + hi - lo) / (2.d0 * pi)
     end function
 end subroutine rv_transit_disk
 
 ! Newtonian N-body model at sorted elapsed times (days from RV epoch).
 ! Elements are P,e,omega,M(epoch),inclination,node; masses in solar units.
 ! Planets must be in increasing-period Jacobi order. No data or fitting here.
-subroutine rv_transit_nbody(times,dataset,elements,planet_mass,radius_ratio, &
-        stellar_mass,stellar_radius,ld_laws,set_parameters,nquad,step_days,tolerance,max_steps, &
-        rv,flux,model_flux,jitter,planet_radius,status,nobs,npl)
+subroutine rv_transit_nbody(times, dataset, elements, planet_mass, radius_ratio, &
+        stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, step_days, tolerance, max_steps, &
+        rv, flux, model_flux, jitter, planet_radius, status, nobs, npl)
     implicit none
-    integer,intent(in) :: nobs,npl,nquad,max_steps,dataset(nobs),ld_laws(60)
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),radius_ratio(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,set_parameters(60,6),step_days,tolerance
-    real(8),intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
-    integer,intent(out) :: status
-    real(8) :: rv_parts(nobs,npl)
+    integer, intent(in) :: nobs, npl, nquad, max_steps, dataset(nobs), ld_laws(60)
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), radius_ratio(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, set_parameters(60, 6), step_days, tolerance
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
+    integer, intent(out) :: status
+    real(8) :: rv_parts(nobs, npl)
     call rv_transit_nbody_parts(times, dataset, elements, planet_mass, radius_ratio, &
         stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, &
         step_days, tolerance, max_steps, rv, flux, &
@@ -6929,195 +7293,274 @@ subroutine rv_transit_nbody(times,dataset,elements,planet_mass,radius_ratio, &
         nobs, npl)
 end subroutine rv_transit_nbody
 
-subroutine rv_transit_nbody_parts(times,dataset,elements,planet_mass,radius_ratio, &
-        stellar_mass,stellar_radius,ld_laws,set_parameters,nquad,step_days,tolerance,max_steps, &
-        rv,flux,model_flux,jitter,planet_radius,rv_parts,status,nobs,npl)
+subroutine rv_transit_nbody_parts(times, dataset, elements, planet_mass, radius_ratio, &
+        stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, step_days, tolerance, max_steps, &
+        rv, flux, model_flux, jitter, planet_radius, rv_parts, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: nobs,npl,nquad,max_steps,dataset(nobs),ld_laws(60)
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),radius_ratio(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,set_parameters(60,6),step_days,tolerance
-    real(8),intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
-    real(8),intent(out) :: rv_parts(nobs,npl)
-    integer,intent(out) :: status
+    integer, intent(in) :: nobs, npl, nquad, max_steps, dataset(nobs), ld_laws(60)
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), radius_ratio(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, set_parameters(60, 6), step_days, tolerance
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
+    real(8), intent(out) :: rv_parts(nobs, npl)
+    integer, intent(out) :: status
     call rv_transit_nbody_core( &
-        times,dataset,elements,planet_mass,radius_ratio, &
-        stellar_mass,stellar_radius,ld_laws,set_parameters,nquad, &
-        step_days,tolerance,max_steps,0,rv, &
-        flux,model_flux,jitter,planet_radius,rv_parts, &
-        status,nobs,npl)
+        times, dataset, elements, planet_mass, radius_ratio, &
+        stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, &
+        step_days, tolerance, max_steps, 0, rv, &
+        flux, model_flux, jitter, planet_radius, rv_parts, &
+        status, nobs, npl)
 end subroutine rv_transit_nbody_parts
 
-subroutine rv_transit_nbody_ttvfast_parts(times,dataset,elements,planet_mass,radius_ratio, &
-        stellar_mass,stellar_radius,ld_laws,set_parameters,nquad,step_days,tolerance,max_steps, &
-        rv,flux,model_flux,jitter,planet_radius,rv_parts,status,nobs,npl)
+subroutine rv_transit_nbody_ttvfast_parts(times, dataset, elements, planet_mass, radius_ratio, &
+        stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, step_days, tolerance, max_steps, &
+        rv, flux, model_flux, jitter, planet_radius, rv_parts, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: nobs,npl,nquad,max_steps,dataset(nobs),ld_laws(60)
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),radius_ratio(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,set_parameters(60,6),step_days,tolerance
-    real(8),intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
-    real(8),intent(out) :: rv_parts(nobs,npl)
-    integer,intent(out) :: status
+    integer, intent(in) :: nobs, npl, nquad, max_steps, dataset(nobs), ld_laws(60)
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), radius_ratio(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, set_parameters(60, 6), step_days, tolerance
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
+    real(8), intent(out) :: rv_parts(nobs, npl)
+    integer, intent(out) :: status
     call rv_transit_nbody_core( &
-        times,dataset,elements,planet_mass,radius_ratio, &
-        stellar_mass,stellar_radius,ld_laws,set_parameters,nquad, &
-        step_days,tolerance,max_steps,1,rv, &
-        flux,model_flux,jitter,planet_radius,rv_parts, &
-        status,nobs,npl)
+        times, dataset, elements, planet_mass, radius_ratio, &
+        stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, &
+        step_days, tolerance, max_steps, 1, rv, &
+        flux, model_flux, jitter, planet_radius, rv_parts, &
+        status, nobs, npl)
 end subroutine rv_transit_nbody_ttvfast_parts
 
-subroutine rv_transit_nbody_core(times,dataset,elements,planet_mass,radius_ratio, &
-        stellar_mass,stellar_radius,ld_laws,set_parameters,nquad,step_days,tolerance,max_steps, &
-        jacobi_mode,rv,flux,model_flux,jitter,planet_radius,rv_parts,status,nobs,npl)
+subroutine rv_transit_nbody_core(times, dataset, elements, planet_mass, radius_ratio, &
+        stellar_mass, stellar_radius, ld_laws, set_parameters, nquad, step_days, tolerance, max_steps, &
+        jacobi_mode, rv, flux, model_flux, jitter, planet_radius, rv_parts, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: jacobi_mode
-    integer,intent(in) :: nobs,npl,nquad,max_steps,dataset(nobs),ld_laws(60)
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),radius_ratio(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,set_parameters(60,6),step_days,tolerance
-    real(8),intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
-    real(8),intent(out) :: rv_parts(nobs,npl)
-    integer,intent(out) :: status
-    real(8),parameter :: pi=3.1415926535897932384626433832795d0
-    real(8),parameter :: day=86400.d0,gsun=1.32712440018d20,rsun=6.957d8
-    real(8) :: gm(10),inner(9),semiaxis(9),initial(10,6),state(10,6),jacobi(6,10),ybs(6,4106)
-    real(8) :: xb(10),yb(10),zb(10),vx(10),vy(10),vz(10),msys,msum
-    real(8) :: gx(nquad),gw(nquad),norms(60),ld_coeff(4),step,clock,target,h,previous,rstar
-    real(8) :: distances(9),sizes(9),angles(9),xx,yy,zz,separation
-    integer :: i,j,d,n,nbod,work
-    status=1; rv_parts=0.d0; rv=0.d0; flux=1.d0; model_flux=1.d0; jitter=0.d0; planet_radius=0.d0
-    if(nobs<0 .or. npl<0 .or. npl>9 .or. nquad<16 .or. nquad>1024 .or. max_steps<1) return
-    if(.not.all(ieee_is_finite(times)) .or. .not.all(ieee_is_finite(elements))) return
-    if(.not.all(ieee_is_finite(planet_mass)) .or. .not.all(ieee_is_finite(radius_ratio))) return
-    if(.not.all(ieee_is_finite(set_parameters))) return
-    if(.not.all(ieee_is_finite([stellar_mass,stellar_radius,step_days,tolerance]))) return
-    if(stellar_mass<=0.d0 .or. stellar_radius<=0.d0 .or. step_days<=0.d0) return
-    if(tolerance<1.d-15 .or. tolerance>1.d-3) return
-    if(any(dataset<1) .or. any(dataset>60) .or. any(set_parameters(:,2)<0.d0)) return
-    if(any(planet_mass<0.d0) .or. any(radius_ratio<0.d0)) return
-    if(any(elements(:,1)<=0.d0) .or. any(elements(:,2)<0.d0) .or. any(elements(:,2)>=1.d0)) return
-    if(any(elements(:,5)<0.d0) .or. any(elements(:,5)>180.d0)) return
-    do j=2,npl
-        if(elements(j,1)<elements(j-1,1)) return
+    integer, intent(in) :: jacobi_mode
+    integer, intent(in) :: nobs, npl, nquad, max_steps, dataset(nobs), ld_laws(60)
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), radius_ratio(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, set_parameters(60, 6), step_days, tolerance
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
+    real(8), intent(out) :: rv_parts(nobs, npl)
+    integer, intent(out) :: status
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+    real(8), parameter :: day = 86400.d0, gsun = 1.32712440018d20, rsun = 6.957d8
+    real(8) :: gm(10), inner(9), semiaxis(9), initial(10, 6), state(10, 6), jacobi(6, 10), ybs(6, 4106)
+    real(8) :: xb(10), yb(10), zb(10), vx(10), vy(10), vz(10), msys, msum
+    real(8) :: gx(nquad), gw(nquad), norms(60), ld_coeff(4), step, clock, target, h, previous, rstar
+    real(8) :: distances(9), sizes(9), angles(9), xx, yy, zz, separation
+    integer :: i, j, d, n, nbod, work
+    status = 1
+    rv_parts = 0.d0
+    rv = 0.d0
+    flux = 1.d0
+    model_flux = 1.d0
+    jitter = 0.d0
+    planet_radius = 0.d0
+    if (nobs < 0 .or. npl < 0 .or. npl > 9 .or. nquad < 16 .or. nquad > 1024 .or. max_steps < 1) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(times)) .or. .not.all(ieee_is_finite(elements))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(planet_mass)) .or. .not.all(ieee_is_finite(radius_ratio))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(set_parameters))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite([stellar_mass, stellar_radius, step_days, tolerance]))) then
+        return
+    endif
+    if (stellar_mass <= 0.d0 .or. stellar_radius <= 0.d0 .or. step_days <= 0.d0) then
+        return
+    endif
+    if (tolerance < 1.d-15 .or. tolerance > 1.d-3) then
+        return
+    endif
+    if (any(dataset < 1) .or. any(dataset > 60) .or. any(set_parameters(:, 2) < 0.d0)) then
+        return
+    endif
+    if (any(planet_mass < 0.d0) .or. any(radius_ratio < 0.d0)) then
+        return
+    endif
+    if (any(elements(:, 1) <= 0.d0) .or. any(elements(:, 2) < 0.d0) .or. any(elements(:, 2) >= 1.d0)) then
+        return
+    endif
+    if (any(elements(:, 5) < 0.d0) .or. any(elements(:, 5) > 180.d0)) then
+        return
+    endif
+    do j = 2, npl
+        if (elements(j, 1) < elements(j - 1, 1)) then
+            return
+        endif
     enddo
-    do i=2,nobs
-        if(times(i)<times(i-1)) return
+    do i = 2, nobs
+        if (times(i) < times(i - 1)) then
+            return
+        endif
     enddo
-    call rv_transit_quadrature(nquad,gx,gw)
-    do d=1,60
-        ld_coeff=set_parameters(d,3:6)
-        call rv_transit_profile(ld_laws(d),ld_coeff,norms(d),status)
-        if(status/=0) return
+    call rv_transit_quadrature(nquad, gx, gw)
+    do d = 1, 60
+        ld_coeff = set_parameters(d, 3:6)
+        call rv_transit_profile(ld_laws(d), ld_coeff, norms(d), status)
+        if (status /= 0) then
+            return
+        endif
     enddo
-    status=1
-    rstar=stellar_radius*rsun; planet_radius=radius_ratio*stellar_radius
-    gm=0.d0; gm(1)=stellar_mass*gsun; msum=gm(1); nbod=npl+1
-    step=step_days*day
-    do j=1,npl
-        gm(j+1)=planet_mass(j)*gsun; msum=msum+gm(j+1); inner(j)=msum
+    status = 1
+    rstar = stellar_radius * rsun
+    planet_radius = radius_ratio * stellar_radius
+    gm = 0.d0
+    gm(1) = stellar_mass * gsun
+    msum = gm(1)
+    nbod = npl + 1
+    step = step_days * day
+    do j = 1, npl
+        gm(j + 1) = planet_mass(j) * gsun
+        msum = msum + gm(j + 1)
+        inner(j) = msum
         ! TTVFast input_flag=0 uses GMstar * eta_j/eta_(j-1),
         ! not the standard osculating Jacobi GM=eta_j. Use it for BOTH
         ! the initial axis and initial velocity; forces remain Newtonian.
-        if(jacobi_mode==1) inner(j)=gm(1)*msum/(msum-gm(j+1))
-        semiaxis(j)=(inner(j)*(elements(j,1)*day/(2.d0*pi))**2)**(1.d0/3.d0)
-        if(semiaxis(j)*(1.d0-elements(j,2))<=rstar) return
-        step=min(step,elements(j,1)*day*(1.d0-elements(j,2))**1.5d0 &
-            /sqrt(1.d0+elements(j,2))/32.d0)
+        if (jacobi_mode == 1) then
+            inner(j) = gm(1) * msum / (msum - gm(j + 1))
+        endif
+        semiaxis(j) = (inner(j) * (elements(j, 1) * day / (2.d0 * pi)) ** 2) ** (1.d0 / 3.d0)
+        if (semiaxis(j) * (1.d0 - elements(j, 2)) <= rstar) then
+            return
+        endif
+        step = min(step, elements(j, 1) * day * (1.d0 - elements(j, 2)) ** 1.5d0 &
+ / sqrt(1.d0 + elements(j, 2)) / 32.d0)
     enddo
-    initial=0.d0; state=0.d0; ybs=0.d0
-    if(npl>0) then
-        call kepler_state(0.d0,jacobi)
-        initial=transpose(jacobi)
-        if(status==2) return
-        call coord_j2h(nbod,gm,initial(:,1),initial(:,2),initial(:,3), &
-            initial(:,4),initial(:,5),initial(:,6),state(:,1),state(:,2), &
-            state(:,3),state(:,4),state(:,5),state(:,6))
-        call coord_h2b(nbod,gm,state(:,1),state(:,2),state(:,3), &
-            state(:,4),state(:,5),state(:,6),xb,yb,zb,vx,vy,vz,msys)
-        do j=1,nbod
-            ybs(:,j)=[xb(j),yb(j),zb(j),vx(j),vy(j),vz(j)]
+    initial = 0.d0
+    state = 0.d0
+    ybs = 0.d0
+    if (npl > 0) then
+        call kepler_state(0.d0, jacobi)
+        initial = transpose(jacobi)
+        if (status == 2) then
+            return
+        endif
+        call coord_j2h(nbod, gm, initial(:, 1), initial(:, 2), initial(:, 3), &
+            initial(:, 4), initial(:, 5), initial(:, 6), state(:, 1), state(:, 2), &
+            state(:, 3), state(:, 4), state(:, 5), state(:, 6))
+        call coord_h2b(nbod, gm, state(:, 1), state(:, 2), state(:, 3), &
+            state(:, 4), state(:, 5), state(:, 6), xb, yb, zb, vx, vy, vz, msys)
+        do j = 1, nbod
+            ybs(:, j) = [xb(j), yb(j), zb(j), vx(j), vy(j), vz(j)]
         enddo
     endif
-    clock=0.d0; work=0
-    do i=1,nobs
-        target=times(i)*day
-        do while(npl>0 .and. abs(target-clock)>max(1.d-8,abs(target)*2.d-15))
-            work=work+1
-            if(work>max_steps) then
-                status=4; return
+    clock = 0.d0
+    work = 0
+    do i = 1, nobs
+        target = times(i) * day
+        do while (npl > 0 .and. abs(target - clock) > max(1.d-8, abs(target) * 2.d-15))
+            work = work + 1
+            if (work > max_steps) then
+                status = 4
+                return
             endif
-            h=sign(min(step,abs(target-clock)),target-clock); previous=clock
-            call bs_int_pl(nbod,0,gm,0.d0,0.d0,clock,h,ybs,tolerance)
-            if(.not.all(ieee_is_finite(ybs(:,1:nbod))) .or. .not.ieee_is_finite(clock)) then
-                status=5; return
+            h = sign(min(step, abs(target - clock)), target - clock)
+            previous = clock
+            call bs_int_pl(nbod, 0, gm, 0.d0, 0.d0, clock, h, ybs, tolerance)
+            if (.not.all(ieee_is_finite(ybs(:, 1:nbod))) .or. .not.ieee_is_finite(clock)) then
+                status = 5
+                return
             endif
-            if(clock==previous .or. (clock-previous)*(target-previous)<=0.d0) then
-                status=5; return
+            if (clock == previous .or. (clock - previous) * (target - previous) <= 0.d0) then
+                status = 5
+                return
             endif
         enddo
-        d=dataset(i); n=0; ld_coeff=set_parameters(d,3:6)
-        rv(i)=-ybs(6,1)
-        do j=1,npl
-            rv_parts(i,j)=gm(j+1)*(ybs(6,j+1)-ybs(6,1))/sum(gm(1:nbod))
+        d = dataset(i)
+        n = 0
+        ld_coeff = set_parameters(d, 3:6)
+        rv(i) = -ybs(6, 1)
+        do j = 1, npl
+            rv_parts(i, j) = gm(j + 1) * (ybs(6, j + 1) - ybs(6, 1)) / sum(gm(1:nbod))
         enddo
-        do j=1,npl
-            xx=(ybs(1,j+1)-ybs(1,1))/rstar
-            yy=(ybs(2,j+1)-ybs(2,1))/rstar
-            zz=ybs(3,j+1)-ybs(3,1)
-            if(zz<=0.d0 .or. radius_ratio(j)==0.d0) cycle
-            separation=sqrt(xx*xx+yy*yy)
-            if(separation>=1.d0+radius_ratio(j)) cycle
-            n=n+1; distances(n)=separation; sizes(n)=radius_ratio(j); angles(n)=atan2(yy,xx)
+        do j = 1, npl
+            xx = (ybs(1, j + 1) - ybs(1, 1)) / rstar
+            yy = (ybs(2, j + 1) - ybs(2, 1)) / rstar
+            zz = ybs(3, j + 1) - ybs(3, 1)
+            if (zz <= 0.d0 .or. radius_ratio(j) == 0.d0) then
+                cycle
+            endif
+            separation = sqrt(xx * xx + yy * yy)
+            if (separation >= 1.d0 + radius_ratio(j)) then
+                cycle
+            endif
+            n = n + 1
+            distances(n) = separation
+            sizes(n) = radius_ratio(j)
+            angles(n) = atan2(yy, xx)
         enddo
-        call rv_transit_disk(n,distances(1:n),sizes(1:n),angles(1:n), &
-            ld_laws(d),ld_coeff,nquad,gx,gw,norms(d),flux(i))
-        model_flux(i)=flux(i)-set_parameters(d,1); jitter(i)=set_parameters(d,2)
+        call rv_transit_disk(n, distances(1:n), sizes(1:n), angles(1:n), &
+            ld_laws(d), ld_coeff, nquad, gx, gw, norms(d), flux(i))
+        model_flux(i) = flux(i) - set_parameters(d, 1)
+        jitter(i) = set_parameters(d, 2)
     enddo
-    status=0
+    status = 0
 contains
-    subroutine kepler_state(t,s)
+    subroutine kepler_state(t, s)
         real(8), intent(in) :: t
-        real(8), intent(out) :: s(6,10)
+        real(8), intent(out) :: s(6, 10)
         real(8) :: eccentricity, inc, node, omega, anomaly, axis, gm_inner
-        real(8) :: E,lo,hi,f,trial,den,x,y,vx,vy,sq,cp,sp,co,so,ci,si
-        real(8) :: d1(3),d2(3)
-        integer :: p,k
-        s=0.d0
-        do p=1,npl
-            eccentricity=elements(p,2); omega=elements(p,3)*pi/180.d0
-            anomaly=modulo(elements(p,4)*pi/180.d0+2.d0*pi*t/(elements(p,1)*day),2.d0*pi)
-            inc=elements(p,5)*pi/180.d0; node=elements(p,6)*pi/180.d0
-            axis=semiaxis(p); gm_inner=inner(p)
-            anomaly=modulo(anomaly+pi,2.d0*pi)-pi
-            lo=-pi; hi=pi; E=anomaly
-            do k=1,100
-                f=E-eccentricity*sin(E)-anomaly
-                if(abs(f)<2.d-15) exit
-                if(f<0.d0) then
-                    lo=E
-                else
-                    hi=E
+        real(8) :: E, lo, hi, f, trial, den, x, y, vx, vy, sq, cp, sp, co, so, ci, si
+        real(8) :: d1(3), d2(3)
+        integer :: p, k
+        s = 0.d0
+        do p = 1, npl
+            eccentricity = elements(p, 2)
+            omega = elements(p, 3) * pi / 180.d0
+            anomaly = modulo(elements(p, 4) * pi / 180.d0 + 2.d0 * pi * t / (elements(p, 1) * day), 2.d0 * pi)
+            inc = elements(p, 5) * pi / 180.d0
+            node = elements(p, 6) * pi / 180.d0
+            axis = semiaxis(p)
+            gm_inner = inner(p)
+            anomaly = modulo(anomaly + pi, 2.d0 * pi) - pi
+            lo = -pi
+            hi = pi
+            E = anomaly
+            do k = 1, 100
+                f = E - eccentricity * sin(E) - anomaly
+                if (abs(f) < 2.d-15) then
+                    exit
                 endif
-                trial=E-f/(1.d0-eccentricity*cos(E))
-                if(trial<=lo .or. trial>=hi) trial=0.5d0*(lo+hi)
-                E=trial
+                if (f < 0.d0) then
+                    lo = E
+                else
+                    hi = E
+                endif
+                trial = E - f / (1.d0 - eccentricity * cos(E))
+                if (trial <= lo .or. trial >= hi) then
+                    trial = 0.5d0 * (lo + hi)
+                endif
+                E = trial
             enddo
-            if(k>100) then
-                status=2; return
+            if (k > 100) then
+                status = 2
+                return
             endif
             ! Direct cos is essential at conjunction: recovering cos from
             ! sqrt(1-sin**2), as in the legacy helper, loses timing precision.
-            cp=cos(omega); sp=sin(omega); co=cos(node); so=sin(node)
-            ci=cos(inc); si=sin(inc)
-            d1=[cp*co-sp*so*ci,cp*so+sp*co*ci,sp*si]
-            d2=[-sp*co-cp*so*ci,-sp*so+cp*co*ci,cp*si]
-            sq=sqrt(1.d0-eccentricity**2); den=1.d0-eccentricity*cos(E)
-            x=axis*(cos(E)-eccentricity); y=axis*sq*sin(E)
-            vx=-sqrt(gm_inner/axis)*sin(E)/den
-            vy=sqrt(gm_inner/axis)*sq*cos(E)/den
-            s(1:3,p+1)=d1*x+d2*y
-            s(4:6,p+1)=d1*vx+d2*vy
+            cp = cos(omega)
+            sp = sin(omega)
+            co = cos(node)
+            so = sin(node)
+            ci = cos(inc)
+            si = sin(inc)
+            d1 = [cp * co - sp * so * ci, cp * so + sp * co * ci, sp * si]
+            d2 = [ -sp * co - cp * so * ci, -sp * so + cp * co * ci, cp * si]
+            sq = sqrt(1.d0 - eccentricity ** 2)
+            den = 1.d0 - eccentricity * cos(E)
+            x = axis * (cos(E) - eccentricity)
+            y = axis * sq * sin(E)
+            vx = -sqrt(gm_inner / axis) * sin(E) / den
+            vy = sqrt(gm_inner / axis) * sq * cos(E) / den
+            s(1:3, p + 1) = d1 * x + d2 * y
+            s(4:6, p + 1) = d1 * vx + d2 * vy
         enddo
     end subroutine
 
@@ -7126,655 +7569,946 @@ end subroutine rv_transit_nbody_core
 ! Keplerian phase parameterization matching batman's primary-transit convention.
 ! t0 is the nominal f=pi/2-omega conjunction, not a numerical minimum of sky separation.
 ! mode 0: M0 -> next nominal conjunction at/after epoch; mode 1: t0 -> M0(epoch).
-subroutine rv_transit_phase(period,ecc,omega,m0_input,epoch,t0_input,mode, &
-        mean_anomaly,transit_epoch,status,npl)
+subroutine rv_transit_phase(period, ecc, omega, m0_input, epoch, t0_input, mode, &
+        mean_anomaly, transit_epoch, status, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: npl,mode
-    real(8),intent(in) :: period(npl),ecc(npl),omega(npl),m0_input(npl),epoch,t0_input(npl)
-    real(8),intent(out) :: mean_anomaly(npl),transit_epoch(npl)
-    integer,intent(out) :: status
-    real(8),parameter :: pi=3.1415926535897932384626433832795d0
-    real(8) :: f,ea,mc,ma,elapsed
+    integer, intent(in) :: npl, mode
+    real(8), intent(in) :: period(npl), ecc(npl), omega(npl), m0_input(npl), epoch, t0_input(npl)
+    real(8), intent(out) :: mean_anomaly(npl), transit_epoch(npl)
+    integer, intent(out) :: status
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+    real(8) :: f, ea, mc, ma, elapsed
     integer :: j
-    status=1; mean_anomaly=0.d0; transit_epoch=0.d0
-    if(npl<0 .or. npl>9 .or. mode<0 .or. mode>1) return
-    if(.not.ieee_is_finite(epoch)) return
-    if(.not.all(ieee_is_finite(period)) .or. .not.all(ieee_is_finite(ecc))) return
-    if(.not.all(ieee_is_finite(omega)) .or. .not.all(ieee_is_finite(m0_input))) return
-    if(mode==1 .and. .not.all(ieee_is_finite(t0_input))) return
-    if(any(period<=0.d0) .or. any(ecc<0.d0) .or. any(ecc>=1.d0)) return
-    do j=1,npl
-        f=pi/2.d0-omega(j)*pi/180.d0
-        ea=2.d0*atan2(sqrt(1.d0-ecc(j))*sin(f/2.d0),sqrt(1.d0+ecc(j))*cos(f/2.d0))
-        mc=modulo(ea-ecc(j)*sin(ea),2.d0*pi)
-        if(mode==1) then
-            elapsed=modulo(epoch-t0_input(j),period(j))
-            ma=modulo(mc+2.d0*pi*elapsed/period(j),2.d0*pi)
-            transit_epoch(j)=t0_input(j)
+    status = 1
+    mean_anomaly = 0.d0
+    transit_epoch = 0.d0
+    if (npl < 0 .or. npl > 9 .or. mode < 0 .or. mode > 1) then
+        return
+    endif
+    if (.not.ieee_is_finite(epoch)) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(period)) .or. .not.all(ieee_is_finite(ecc))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(omega)) .or. .not.all(ieee_is_finite(m0_input))) then
+        return
+    endif
+    if (mode == 1 .and. .not.all(ieee_is_finite(t0_input))) then
+        return
+    endif
+    if (any(period <= 0.d0) .or. any(ecc < 0.d0) .or. any(ecc >= 1.d0)) then
+        return
+    endif
+    do j = 1, npl
+        f = pi / 2.d0 - omega(j) * pi / 180.d0
+        ea = 2.d0 * atan2(sqrt(1.d0 - ecc(j)) * sin(f / 2.d0), sqrt(1.d0 + ecc(j)) * cos(f / 2.d0))
+        mc = modulo(ea - ecc(j) * sin(ea), 2.d0 * pi)
+        if (mode == 1) then
+            elapsed = modulo(epoch - t0_input(j), period(j))
+            ma = modulo(mc + 2.d0 * pi * elapsed / period(j), 2.d0 * pi)
+            transit_epoch(j) = t0_input(j)
         else
-            ma=modulo(m0_input(j)*pi/180.d0,2.d0*pi)
-            transit_epoch(j)=epoch+modulo(mc-ma,2.d0*pi)*period(j)/(2.d0*pi)
+            ma = modulo(m0_input(j) * pi / 180.d0, 2.d0 * pi)
+            transit_epoch(j) = epoch + modulo(mc - ma, 2.d0 * pi) * period(j) / (2.d0 * pi)
         endif
-        mean_anomaly(j)=ma*180.d0/pi
+        mean_anomaly(j) = ma * 180.d0 / pi
     enddo
-    status=0
+    status = 0
 end subroutine rv_transit_phase
 
 ! Add phase selection without changing either established Keplerian entry signature.
-subroutine rv_transit_phased_model(times,dataset,planets,stellar_radius,epoch, &
-        ld_laws,set_parameters,exposure,samples,nquad,phase,t0_input, &
-        rv,flux,model_flux,jitter,planet_radius,rv_parts,mean_anomaly,transit_epoch,status,nobs,npl)
+subroutine rv_transit_phased_model(times, dataset, planets, stellar_radius, epoch, &
+        ld_laws, set_parameters, exposure, samples, nquad, phase, t0_input, &
+        rv, flux, model_flux, jitter, planet_radius, rv_parts, mean_anomaly, transit_epoch, status, nobs, npl)
     implicit none
-    integer,intent(in) :: nobs,npl,nquad,phase,dataset(nobs),ld_laws(60),samples(60)
-    real(8),intent(in) :: times(nobs),planets(npl,9),stellar_radius,epoch
-    real(8),intent(in) :: set_parameters(60,6),exposure(60),t0_input(npl)
-    real(8),intent(out) :: rv(nobs),flux(nobs),model_flux(nobs),jitter(nobs),planet_radius(npl)
-    real(8),intent(out) :: rv_parts(nobs,npl),mean_anomaly(npl),transit_epoch(npl)
-    integer,intent(out) :: status
-    real(8) :: phased_planets(npl,9)
-    rv=0.d0; flux=1.d0; model_flux=1.d0; jitter=0.d0; planet_radius=0.d0; rv_parts=0.d0
-    call rv_transit_phase(planets(:,2),planets(:,3),planets(:,4),planets(:,5),epoch, &
-        t0_input,phase,mean_anomaly,transit_epoch,status,npl)
-    if(status/=0) return
-    phased_planets=planets; phased_planets(:,5)=mean_anomaly
-    call rv_transit_model_parts(times,dataset,phased_planets,stellar_radius,epoch, &
-        ld_laws,set_parameters,exposure,samples,nquad,rv,flux,model_flux,jitter,planet_radius,rv_parts,status,nobs,npl)
+    integer, intent(in) :: nobs, npl, nquad, phase, dataset(nobs), ld_laws(60), samples(60)
+    real(8), intent(in) :: times(nobs), planets(npl, 9), stellar_radius, epoch
+    real(8), intent(in) :: set_parameters(60, 6), exposure(60), t0_input(npl)
+    real(8), intent(out) :: rv(nobs), flux(nobs), model_flux(nobs), jitter(nobs), planet_radius(npl)
+    real(8), intent(out) :: rv_parts(nobs, npl), mean_anomaly(npl), transit_epoch(npl)
+    integer, intent(out) :: status
+    real(8) :: phased_planets(npl, 9)
+    rv = 0.d0
+    flux = 1.d0
+    model_flux = 1.d0
+    jitter = 0.d0
+    planet_radius = 0.d0
+    rv_parts = 0.d0
+    call rv_transit_phase(planets(:, 2), planets(:, 3), planets(:, 4), planets(:, 5), epoch, &
+        t0_input, phase, mean_anomaly, transit_epoch, status, npl)
+    if (status /= 0) then
+        return
+    endif
+    phased_planets = planets
+    phased_planets(:, 5) = mean_anomaly
+    call rv_transit_model_parts(times, dataset, phased_planets, stellar_radius, epoch, &
+        ld_laws, set_parameters, exposure, samples, nquad, rv, flux, model_flux, jitter, planet_radius, &
+            rv_parts, status, nobs, npl)
 end subroutine rv_transit_phased_model
 
 ! Carlson symmetric integrals, using duplication and the small-deviation
 ! expansions in NIST DLMF 19.36 (degree-five truncation, deviations < 0.001).
 ! These routines implement the mathematical identities directly; no external
 ! transit package is called. Arguments here are nonnegative, with z,p > 0.
-subroutine rv_carlson_rf_rd(xin,yin,zin,rf,rd)
+subroutine rv_carlson_rf_rd(xin, yin, zin, rf, rd)
     implicit none
-    real(8),intent(in) :: xin,yin,zin
-    real(8),intent(out) :: rf,rd
-    real(8) :: x,y,z,sx,sy,sz,lam,mean,dx,dy,dz,acc,scale,e2,e3,ea,eb,ec,ed,ee
+    real(8), intent(in) :: xin, yin, zin
+    real(8), intent(out) :: rf, rd
+    real(8) :: x, y, z, sx, sy, sz, lam, mean, dx, dy, dz, acc, scale, e2, e3, ea, eb, ec, ed, ee
     integer :: k
-    x=xin; y=yin; z=zin; acc=0.d0; scale=1.d0
-    do k=1,64
-        mean=(x+y+3.d0*z)/5.d0
-        dx=(mean-x)/mean; dy=(mean-y)/mean; dz=(mean-z)/mean
-        if(max(abs(dx),abs(dy),abs(dz))<1.d-3) exit
-        sx=sqrt(x); sy=sqrt(y); sz=sqrt(z); lam=sx*sy+sx*sz+sy*sz
-        acc=acc+scale/(sz*(z+lam)); scale=scale/4.d0
-        x=(x+lam)/4.d0; y=(y+lam)/4.d0; z=(z+lam)/4.d0
+    x = xin
+    y = yin
+    z = zin
+    acc = 0.d0
+    scale = 1.d0
+    do k = 1, 64
+        mean = (x + y + 3.d0 * z) / 5.d0
+        dx = (mean - x) / mean
+        dy = (mean - y) / mean
+        dz = (mean - z) / mean
+        if (max(abs(dx), abs(dy), abs(dz)) < 1.d-3) then
+            exit
+        endif
+        sx = sqrt(x)
+        sy = sqrt(y)
+        sz = sqrt(z)
+        lam = sx * sy + sx * sz + sy * sz
+        acc = acc + scale / (sz * (z + lam))
+        scale = scale / 4.d0
+        x = (x + lam) / 4.d0
+        y = (y + lam) / 4.d0
+        z = (z + lam) / 4.d0
     enddo
-    ea=dx*dy; eb=dz*dz; ec=ea-eb; ed=ea-6.d0*eb; ee=ed+2.d0*ec
-    rd=3.d0*acc+scale*(1.d0+ed*(-3.d0/14.d0+9.d0*ed/88.d0-9.d0*dz*ee/52.d0) &
-        +dz*(ee/6.d0+dz*(-9.d0*ec/22.d0+3.d0*dz*ea/26.d0)))/(mean*sqrt(mean))
-    mean=(x+y+z)/3.d0
-    dx=(mean-x)/mean; dy=(mean-y)/mean; dz=(mean-z)/mean
-    e2=dx*dy-dz*dz; e3=dx*dy*dz
-    rf=(1.d0-e2/10.d0+e3/14.d0+e2*e2/24.d0-3.d0*e2*e3/44.d0)/sqrt(mean)
+    ea = dx * dy
+    eb = dz * dz
+    ec = ea - eb
+    ed = ea - 6.d0 * eb
+    ee = ed + 2.d0 * ec
+    rd = 3.d0 * acc + scale * (1.d0 + ed * ( -3.d0 / 14.d0 + 9.d0 * ed / 88.d0 - 9.d0 * dz * ee / 52.d0) &
+ + dz * (ee / 6.d0 + dz * ( -9.d0 * ec / 22.d0 + 3.d0 * dz * ea / 26.d0))) / (mean * sqrt(mean))
+    mean = (x + y + z) / 3.d0
+    dx = (mean - x) / mean
+    dy = (mean - y) / mean
+    dz = (mean - z) / mean
+    e2 = dx * dy - dz * dz
+    e3 = dx * dy * dz
+    rf = (1.d0 - e2 / 10.d0 + e3 / 14.d0 + e2 * e2 / 24.d0 - 3.d0 * e2 * e3 / 44.d0) / sqrt(mean)
 end subroutine rv_carlson_rf_rd
 
-function rv_carlson_rc(x,y) result(value)
+function rv_carlson_rc(x, y) result(value)
     implicit none
     real(8) :: value
-    real(8),intent(in) :: x,y
+    real(8), intent(in) :: x, y
     real(8) :: a
-    if(x<y) then
-        a=sqrt(y-x)
-        value=atan2(a,sqrt(x))/a
-    else if(x>y) then
-        a=sqrt((x-y)/x)
-        if(a<0.01d0) then
-            value=(1.d0+a*a*(1.d0/3.d0+a*a*(1.d0/5.d0+a*a*(1.d0/7.d0+a*a/9.d0))))/sqrt(x)
+    if (x < y) then
+        a = sqrt(y - x)
+        value = atan2(a, sqrt(x)) / a
+    else if (x > y) then
+        a = sqrt((x - y) / x)
+        if (a < 0.01d0) then
+            value = (1.d0 + a * a * (1.d0 / 3.d0 + a * a * (1.d0 / 5.d0 + a * a * (1.d0 / 7.d0 + a * a / 9.d0)))) / sqrt(x)
         else
-            value=log((sqrt(x)+sqrt(x-y))/sqrt(y))/sqrt(x-y)
+            value = log((sqrt(x) + sqrt(x - y)) / sqrt(y)) / sqrt(x - y)
         endif
     else
-        value=1.d0/sqrt(x)
+        value = 1.d0 / sqrt(x)
     endif
 end function rv_carlson_rc
 
-function rv_carlson_rj(xin,yin,zin,pin) result(value)
+function rv_carlson_rj(xin, yin, zin, pin) result(value)
     implicit none
     real(8) :: value
-    real(8),intent(in) :: xin,yin,zin,pin
-    real(8) :: x,y,z,p,sx,sy,sz,lam,alpha,beta,mean,dx,dy,dz,dp,acc,scale
-    real(8) :: ea,eb,ec,ed,ee,rv_carlson_rc
+    real(8), intent(in) :: xin, yin, zin, pin
+    real(8) :: x, y, z, p, sx, sy, sz, lam, alpha, beta, mean, dx, dy, dz, dp, acc, scale
+    real(8) :: ea, eb, ec, ed, ee, rv_carlson_rc
     integer :: k
     external :: rv_carlson_rc
-    x=xin; y=yin; z=zin; p=pin; acc=0.d0; scale=1.d0
-    do k=1,64
-        mean=(x+y+z+2.d0*p)/5.d0
-        dx=(mean-x)/mean; dy=(mean-y)/mean; dz=(mean-z)/mean; dp=(mean-p)/mean
-        if(max(abs(dx),abs(dy),abs(dz),abs(dp))<1.d-3) exit
-        sx=sqrt(x); sy=sqrt(y); sz=sqrt(z); lam=sx*sy+sx*sz+sy*sz
-        alpha=(p*(sx+sy+sz)+sx*sy*sz)**2; beta=p*(p+lam)**2
-        acc=acc+scale*rv_carlson_rc(alpha,beta); scale=scale/4.d0
-        x=(x+lam)/4.d0; y=(y+lam)/4.d0; z=(z+lam)/4.d0; p=(p+lam)/4.d0
+    x = xin
+    y = yin
+    z = zin
+    p = pin
+    acc = 0.d0
+    scale = 1.d0
+    do k = 1, 64
+        mean = (x + y + z + 2.d0 * p) / 5.d0
+        dx = (mean - x) / mean
+        dy = (mean - y) / mean
+        dz = (mean - z) / mean
+        dp = (mean - p) / mean
+        if (max(abs(dx), abs(dy), abs(dz), abs(dp)) < 1.d-3) then
+            exit
+        endif
+        sx = sqrt(x)
+        sy = sqrt(y)
+        sz = sqrt(z)
+        lam = sx * sy + sx * sz + sy * sz
+        alpha = (p * (sx + sy + sz) + sx * sy * sz) ** 2
+        beta = p * (p + lam) ** 2
+        acc = acc + scale * rv_carlson_rc(alpha, beta)
+        scale = scale / 4.d0
+        x = (x + lam) / 4.d0
+        y = (y + lam) / 4.d0
+        z = (z + lam) / 4.d0
+        p = (p + lam) / 4.d0
     enddo
-    ea=dx*(dy+dz)+dy*dz; eb=dx*dy*dz; ec=dp*dp; ed=ea-3.d0*ec; ee=eb+2.d0*dp*(ea-ec)
-    value=3.d0*acc+scale*(1.d0+ed*(-3.d0/14.d0+9.d0*ed/88.d0-9.d0*ee/52.d0) &
-        +eb*(1.d0/6.d0+dp*(-3.d0/11.d0+3.d0*dp/26.d0)) &
-        +dp*ea*(1.d0/3.d0-3.d0*dp/22.d0)-dp*ec/3.d0)/(mean*sqrt(mean))
+    ea = dx * (dy + dz) + dy * dz
+    eb = dx * dy * dz
+    ec = dp * dp
+    ed = ea - 3.d0 * ec
+    ee = eb + 2.d0 * dp * (ea - ec)
+    value = 3.d0 * acc + scale * (1.d0 + ed * ( -3.d0 / 14.d0 + 9.d0 * ed / 88.d0 - 9.d0 * ee / 52.d0) &
+ + eb * (1.d0 / 6.d0 + dp * ( -3.d0 / 11.d0 + 3.d0 * dp / 26.d0)) &
+ + dp * ea * (1.d0 / 3.d0 - 3.d0 * dp / 22.d0) - dp * ec / 3.d0) / (mean * sqrt(mean))
 end function rv_carlson_rj
 
 ! Single-disk uniform/linear/quadratic occultation via analytic disk moments.
 ! Mandel & Agol 2002, section 4 and table 1; elliptic integrals use Carlson
 ! symmetric forms (DLMF 19.25). Near ill-conditioned contacts, return ok=false
 ! so the established annular integration can evaluate the same physical model.
-subroutine rv_transit_quadratic(separation,radius,u,v,flux,ok)
+subroutine rv_transit_quadratic(separation, radius, u, v, flux, ok)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    real(8),intent(in) :: separation,radius,u,v
-    real(8),intent(out) :: flux
-    logical,intent(out) :: ok
-    real(8),parameter :: pi=3.1415926535897932384626433832795d0
-    real(8) :: z,p,a,b,c,m,n,ek,ee,ep,rd,area,moment_mu,moment_r2,norm
-    real(8) :: angle_star,angle_planet,triangle,rf,rv_carlson_rj
+    real(8), intent(in) :: separation, radius, u, v
+    real(8), intent(out) :: flux
+    logical, intent(out) :: ok
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+    real(8) :: z, p, a, b, c, m, n, ek, ee, ep, rd, area, moment_mu, moment_r2, norm
+    real(8) :: angle_star, angle_planet, triangle, rf, rv_carlson_rj
     external :: rv_carlson_rj
-    z=abs(separation); p=radius; norm=1.d0-u/3.d0-v/6.d0
-    flux=1.d0; ok=.true.
-    if(p==0.d0 .or. z>=1.d0+p) return
-    if(p>=1.d0 .and. z<=p-1.d0) then
-        flux=0.d0; return
+    z = abs(separation)
+    p = radius
+    norm = 1.d0 - u / 3.d0 - v / 6.d0
+    flux = 1.d0
+    ok = .true.
+    if (p == 0.d0 .or. z >= 1.d0 + p) then
+        return
     endif
-    if(p>2.d0) then
-        ok=.false.; return
+    if (p >= 1.d0 .and. z <= p - 1.d0) then
+        flux = 0.d0
+        return
     endif
-    if(z==0.d0) then
-        area=p*p; moment_mu=2.d0/3.d0*(1.d0-(1.d0-p*p)**1.5d0); moment_r2=p**4/2.d0
+    if (p > 2.d0) then
+        ok = .false.
+        return
+    endif
+    if (z == 0.d0) then
+        area = p * p
+        moment_mu = 2.d0 / 3.d0 * (1.d0 - (1.d0 - p * p) ** 1.5d0)
+        moment_r2 = p ** 4 / 2.d0
     else
-        a=(z-p)**2; b=(z+p)**2; c=p*p-z*z
-        if(z+p<=1.d0) then
-            area=p*p; moment_r2=p*p*(p*p+2.d0*z*z)/2.d0
+        a = (z - p) ** 2
+        b = (z + p) ** 2
+        c = p * p - z * z
+        if (z + p <= 1.d0) then
+            area = p * p
+            moment_r2 = p * p * (p * p + 2.d0 * z * z) / 2.d0
         else
-            angle_star=acos(max(-1.d0,min(1.d0,(1.d0+z*z-p*p)/(2.d0*z))))
-            angle_planet=acos(max(-1.d0,min(1.d0,(p*p+z*z-1.d0)/(2.d0*p*z))))
-            triangle=sqrt(max(0.d0,(1.d0-a)*(b-1.d0)))
-            area=(p*p*angle_planet+angle_star-triangle/2.d0)/pi
-            moment_r2=(angle_star+p*p*(p*p+2.d0*z*z)*angle_planet &
-                -(1.d0+5.d0*p*p+z*z)*triangle/4.d0)/(2.d0*pi)
+            angle_star = acos(max( -1.d0, min(1.d0, (1.d0 + z * z - p * p) / (2.d0 * z))))
+            angle_planet = acos(max( -1.d0, min(1.d0, (p * p + z * z - 1.d0) / (2.d0 * p * z))))
+            triangle = sqrt(max(0.d0, (1.d0 - a) * (b - 1.d0)))
+            area = (p * p * angle_planet + angle_star - triangle / 2.d0) / pi
+            moment_r2 = (angle_star + p * p * (p * p + 2.d0 * z * z) * angle_planet &
+ - (1.d0 + 5.d0 * p * p + z * z) * triangle / 4.d0) / (2.d0 * pi)
         endif
-        if(z+p==1.d0) then
-            moment_mu=2.d0/(3.d0*pi)*acos(1.d0-2.d0*p) &
-                -4.d0/(9.d0*pi)*sqrt(p*(1.d0-p))*(3.d0+2.d0*p-8.d0*p*p)
-        else if(z==p) then
-            if(p==0.5d0) then
-                moment_mu=1.d0/3.d0-4.d0/(9.d0*pi)
+        if (z + p == 1.d0) then
+            moment_mu = 2.d0 / (3.d0 * pi) * acos(1.d0 - 2.d0 * p) &
+ - 4.d0 / (9.d0 * pi) * sqrt(p * (1.d0 - p)) * (3.d0 + 2.d0 * p - 8.d0 * p * p)
+        else if (z == p) then
+            if (p == 0.5d0) then
+                moment_mu = 1.d0 / 3.d0 - 4.d0 / (9.d0 * pi)
             else
-                m=min(4.d0*p*p,1.d0/(4.d0*p*p))
-                call rv_carlson_rf_rd(0.d0,1.d0-m,1.d0,ek,rd)
-                ee=ek-m*rd/3.d0
-                if(p<0.5d0) then
-                    moment_mu=1.d0/3.d0+2.d0/(9.d0*pi)* &
-                        (4.d0*(2.d0*p*p-1.d0)*ee+(1.d0-4.d0*p*p)*ek)
+                m = min(4.d0 * p * p, 1.d0 / (4.d0 * p * p))
+                call rv_carlson_rf_rd(0.d0, 1.d0 - m, 1.d0, ek, rd)
+                ee = ek - m * rd / 3.d0
+                if (p < 0.5d0) then
+                    moment_mu = 1.d0 / 3.d0 + 2.d0 / (9.d0 * pi) * &
+                        (4.d0 * (2.d0 * p * p - 1.d0) * ee + (1.d0 - 4.d0 * p * p) * ek)
                 else
-                    moment_mu=1.d0/3.d0+16.d0*p/(9.d0*pi)*(2.d0*p*p-1.d0)*ee &
-                        -(32.d0*p**4-20.d0*p*p+3.d0)*ek/(9.d0*pi*p)
+                    moment_mu = 1.d0 / 3.d0 + 16.d0 * p / (9.d0 * pi) * (2.d0 * p * p - 1.d0) * ee &
+ - (32.d0 * p ** 4 - 20.d0 * p * p + 3.d0) * ek / (9.d0 * pi * p)
                 endif
             endif
         else
-            if(p<1.d-4 .or. abs(z-p)<1.d-5*max(1.d0,p) .or. &
-                abs(z+p-1.d0)<1.d-7 .or. abs(z-abs(1.d0-p))<1.d-7 .or. 1.d0+p-z<1.d-7) then
-                ok=.false.; return
+            if (p < 1.d-4 .or. abs(z - p) < 1.d-5 * max(1.d0, p) .or. &
+                abs(z + p - 1.d0) < 1.d-7 .or. abs(z - abs(1.d0 - p)) < 1.d-7 .or. 1.d0 + p - z < 1.d-7) then
+                ok = .false.
+                return
             endif
-            if(b<1.d0) then
-                m=(b-a)/(1.d0-a); n=1.d0-b/a
+            if (b < 1.d0) then
+                m = (b - a) / (1.d0 - a)
+                n = 1.d0 - b / a
             else
-                m=(1.d0-a)/(b-a); n=1.d0-1.d0/a
+                m = (1.d0 - a) / (b - a)
+                n = 1.d0 - 1.d0 / a
             endif
-            if(m<0.d0 .or. m>=1.d0) then
-                ok=.false.; return
+            if (m < 0.d0 .or. m >= 1.d0) then
+                ok = .false.
+                return
             endif
-            call rv_carlson_rf_rd(0.d0,1.d0-m,1.d0,ek,rd)
-            ee=ek-m*rd/3.d0
-            rf=rv_carlson_rj(0.d0,1.d0-m,1.d0,1.d0-n)
-            ep=ek+n*rf/3.d0
-            if(b<1.d0) then
-                moment_mu=2.d0/(9.d0*pi*sqrt(1.d0-a))* &
-                    ((1.d0-5.d0*z*z+p*p+c*c)*ek+(1.d0-a)*(z*z+7.d0*p*p-4.d0)*ee-3.d0*c*ep/a)
+            call rv_carlson_rf_rd(0.d0, 1.d0 - m, 1.d0, ek, rd)
+            ee = ek - m * rd / 3.d0
+            rf = rv_carlson_rj(0.d0, 1.d0 - m, 1.d0, 1.d0 - n)
+            ep = ek + n * rf / 3.d0
+            if (b < 1.d0) then
+                moment_mu = 2.d0 / (9.d0 * pi * sqrt(1.d0 - a)) * &
+                    ((1.d0 - 5.d0 * z * z + p * p + c * c) * ek &
+                    + (1.d0 - a) * (z * z + 7.d0 * p * p - 4.d0) * ee - 3.d0 * c * ep / a)
             else
-                moment_mu=1.d0/(9.d0*pi*sqrt(p*z))* &
-                    (((1.d0-b)*(2.d0*b+a-3.d0)-3.d0*c*(b-2.d0))*ek &
-                    +(b-a)*(z*z+7.d0*p*p-4.d0)*ee-3.d0*c*ep/a)
+                moment_mu = 1.d0 / (9.d0 * pi * sqrt(p * z)) * &
+                    (((1.d0 - b) * (2.d0 * b + a - 3.d0) - 3.d0 * c * (b - 2.d0)) * ek &
+ + (b - a) * (z * z + 7.d0 * p * p - 4.d0) * ee - 3.d0 * c * ep / a)
             endif
-            if(z<p) moment_mu=moment_mu+2.d0/3.d0
+            if (z < p) then
+                moment_mu = moment_mu + 2.d0 / 3.d0
+            endif
         endif
     endif
-    flux=1.d0-((1.d0-u-2.d0*v)*area+(u+2.d0*v)*moment_mu+v*moment_r2)/norm
-    ok=ieee_is_finite(flux) .and. flux>=-1.d-10 .and. flux<=1.d0+1.d-10
-    if(ok) flux=max(0.d0,min(1.d0,flux))
+    flux = 1.d0 - ((1.d0 - u - 2.d0 * v) * area + (u + 2.d0 * v) * moment_mu + v * moment_r2) / norm
+    ok = ieee_is_finite(flux) .and. flux >= -1.d-10 .and. flux <= 1.d0 + 1.d-10
+    if (ok) then
+        flux = max(0.d0, min(1.d0, flux))
+    endif
 end subroutine rv_transit_quadratic
 
 
 ! Optional trajectory output for transit-event searches; legacy model paths unchanged.
-subroutine rv_transit_geometry(times,elements,planet_mass,scaled_axis,stellar_mass,stellar_radius, &
-        mode,step_days,tolerance,max_steps,geometry,status,nobs,npl)
+subroutine rv_transit_geometry(times, elements, planet_mass, scaled_axis, stellar_mass, stellar_radius, &
+        mode, step_days, tolerance, max_steps, geometry, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: nobs,npl,mode,max_steps
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),scaled_axis(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,step_days,tolerance
-    real(8),intent(out) :: geometry(nobs,npl,6)
-    integer,intent(out) :: status
+    integer, intent(in) :: nobs, npl, mode, max_steps
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), scaled_axis(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, step_days, tolerance
+    real(8), intent(out) :: geometry(nobs, npl, 6)
+    integer, intent(out) :: status
     call rv_transit_geometry_core( &
-        times,elements,planet_mass,scaled_axis,stellar_mass, &
-        stellar_radius,mode,step_days,tolerance,max_steps, &
-        0,geometry,status,nobs,npl)
+        times, elements, planet_mass, scaled_axis, stellar_mass, &
+        stellar_radius, mode, step_days, tolerance, max_steps, &
+        0, geometry, status, nobs, npl)
 end subroutine rv_transit_geometry
 
-subroutine rv_transit_geometry_ttvfast(times,elements,planet_mass,scaled_axis,stellar_mass,stellar_radius, &
-        mode,step_days,tolerance,max_steps,geometry,status,nobs,npl)
+subroutine rv_transit_geometry_ttvfast(times, elements, planet_mass, scaled_axis, stellar_mass, stellar_radius, &
+        mode, step_days, tolerance, max_steps, geometry, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: nobs,npl,mode,max_steps
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),scaled_axis(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,step_days,tolerance
-    real(8),intent(out) :: geometry(nobs,npl,6)
-    integer,intent(out) :: status
+    integer, intent(in) :: nobs, npl, mode, max_steps
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), scaled_axis(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, step_days, tolerance
+    real(8), intent(out) :: geometry(nobs, npl, 6)
+    integer, intent(out) :: status
     call rv_transit_geometry_core( &
-        times,elements,planet_mass,scaled_axis,stellar_mass, &
-        stellar_radius,mode,step_days,tolerance,max_steps, &
-        1,geometry,status,nobs,npl)
+        times, elements, planet_mass, scaled_axis, stellar_mass, &
+        stellar_radius, mode, step_days, tolerance, max_steps, &
+        1, geometry, status, nobs, npl)
 end subroutine rv_transit_geometry_ttvfast
 
-subroutine rv_transit_geometry_core(times,elements,planet_mass,scaled_axis,stellar_mass,stellar_radius, &
-        mode,step_days,tolerance,max_steps,jacobi_mode,geometry,status,nobs,npl)
+subroutine rv_transit_geometry_core(times, elements, planet_mass, scaled_axis, stellar_mass, stellar_radius, &
+        mode, step_days, tolerance, max_steps, jacobi_mode, geometry, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: jacobi_mode
-    integer,intent(in) :: nobs,npl,mode,max_steps
-    real(8),intent(in) :: times(nobs),elements(npl,6),planet_mass(npl),scaled_axis(npl)
-    real(8),intent(in) :: stellar_mass,stellar_radius,step_days,tolerance
-    real(8),intent(out) :: geometry(nobs,npl,6)
-    integer,intent(out) :: status
-    real(8),parameter :: pi=3.1415926535897932384626433832795d0
-    real(8),parameter :: day=86400.d0,gsun=1.32712440018d20,rsun=6.957d8
-    real(8) :: gm(10),inner(9),semiaxis(9),initial(10,6),state(10,6),jacobi(6,10),ybs(6,4106)
-    real(8) :: xb(10),yb(10),zb(10),vx(10),vy(10),vz(10),msys,msum
-    real(8) :: step,clock,target,h,previous,rstar
-    integer :: i,j,nbod,work
-    status=1; geometry=0.d0
-    if(nobs<1 .or. npl<1 .or. npl>9 .or. max_steps<1) return
-    if(mode<0 .or. mode>1) return
-    if(.not.all(ieee_is_finite(times)) .or. .not.all(ieee_is_finite(elements))) return
-    if(.not.all(ieee_is_finite(planet_mass)) .or. .not.all(ieee_is_finite(scaled_axis))) return
-    if(.not.all(ieee_is_finite([stellar_mass,stellar_radius,step_days,tolerance]))) return
-    if(stellar_mass<=0.d0 .or. stellar_radius<=0.d0 .or. step_days<=0.d0) return
-    if(tolerance<1.d-15 .or. tolerance>1.d-3) return
-    if(any(planet_mass<0.d0) .or. any(scaled_axis<=0.d0)) return
-    if(any(elements(:,1)<=0.d0) .or. any(elements(:,2)<0.d0) .or. any(elements(:,2)>=1.d0)) return
-    do i=2,nobs
-        if(times(i)<times(i-1)) return
+    integer, intent(in) :: jacobi_mode
+    integer, intent(in) :: nobs, npl, mode, max_steps
+    real(8), intent(in) :: times(nobs), elements(npl, 6), planet_mass(npl), scaled_axis(npl)
+    real(8), intent(in) :: stellar_mass, stellar_radius, step_days, tolerance
+    real(8), intent(out) :: geometry(nobs, npl, 6)
+    integer, intent(out) :: status
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0
+    real(8), parameter :: day = 86400.d0, gsun = 1.32712440018d20, rsun = 6.957d8
+    real(8) :: gm(10), inner(9), semiaxis(9), initial(10, 6), state(10, 6), jacobi(6, 10), ybs(6, 4106)
+    real(8) :: xb(10), yb(10), zb(10), vx(10), vy(10), vz(10), msys, msum
+    real(8) :: step, clock, target, h, previous, rstar
+    integer :: i, j, nbod, work
+    status = 1
+    geometry = 0.d0
+    if (nobs < 1 .or. npl < 1 .or. npl > 9 .or. max_steps < 1) then
+        return
+    endif
+    if (mode < 0 .or. mode > 1) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(times)) .or. .not.all(ieee_is_finite(elements))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(planet_mass)) .or. .not.all(ieee_is_finite(scaled_axis))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite([stellar_mass, stellar_radius, step_days, tolerance]))) then
+        return
+    endif
+    if (stellar_mass <= 0.d0 .or. stellar_radius <= 0.d0 .or. step_days <= 0.d0) then
+        return
+    endif
+    if (tolerance < 1.d-15 .or. tolerance > 1.d-3) then
+        return
+    endif
+    if (any(planet_mass < 0.d0) .or. any(scaled_axis <= 0.d0)) then
+        return
+    endif
+    if (any(elements(:, 1) <= 0.d0) .or. any(elements(:, 2) < 0.d0) .or. any(elements(:, 2) >= 1.d0)) then
+        return
+    endif
+    do i = 2, nobs
+        if (times(i) < times(i - 1)) then
+            return
+        endif
     enddo
-    rstar=stellar_radius*rsun
-    gm=0.d0; gm(1)=stellar_mass*gsun; msum=gm(1); nbod=npl+1
-    step=step_days*day
-    do j=1,npl
-        gm(j+1)=planet_mass(j)*gsun; msum=msum+gm(j+1); inner(j)=msum
+    rstar = stellar_radius * rsun
+    gm = 0.d0
+    gm(1) = stellar_mass * gsun
+    msum = gm(1)
+    nbod = npl + 1
+    step = step_days * day
+    do j = 1, npl
+        gm(j + 1) = planet_mass(j) * gsun
+        msum = msum + gm(j + 1)
+        inner(j) = msum
         ! TTVFast input_flag=0 uses GMstar * eta_j/eta_(j-1),
         ! not the standard osculating Jacobi GM=eta_j. Use it for BOTH
         ! the initial axis and initial velocity; forces remain Newtonian.
-        if(jacobi_mode==1) inner(j)=gm(1)*msum/(msum-gm(j+1))
-        semiaxis(j)=(inner(j)*(elements(j,1)*day/(2.d0*pi))**2)**(1.d0/3.d0)
-        if(mode==0) semiaxis(j)=scaled_axis(j)*rstar
-        if(semiaxis(j)*(1.d0-elements(j,2))<=rstar) return
-        step=min(step,elements(j,1)*day*(1.d0-elements(j,2))**1.5d0 &
-            /sqrt(1.d0+elements(j,2))/32.d0)
+        if (jacobi_mode == 1) then
+            inner(j) = gm(1) * msum / (msum - gm(j + 1))
+        endif
+        semiaxis(j) = (inner(j) * (elements(j, 1) * day / (2.d0 * pi)) ** 2) ** (1.d0 / 3.d0)
+        if (mode == 0) then
+            semiaxis(j) = scaled_axis(j) * rstar
+        endif
+        if (semiaxis(j) * (1.d0 - elements(j, 2)) <= rstar) then
+            return
+        endif
+        step = min(step, elements(j, 1) * day * (1.d0 - elements(j, 2)) ** 1.5d0 &
+ / sqrt(1.d0 + elements(j, 2)) / 32.d0)
     enddo
-    initial=0.d0; state=0.d0; ybs=0.d0
-    if(npl>0) then
-        call kepler_state(0.d0,jacobi)
-        initial=transpose(jacobi)
-        if(status==2) return
-        call coord_j2h(nbod,gm,initial(:,1),initial(:,2),initial(:,3), &
-            initial(:,4),initial(:,5),initial(:,6),state(:,1),state(:,2), &
-            state(:,3),state(:,4),state(:,5),state(:,6))
-        call coord_h2b(nbod,gm,state(:,1),state(:,2),state(:,3), &
-            state(:,4),state(:,5),state(:,6),xb,yb,zb,vx,vy,vz,msys)
-        do j=1,nbod
-            ybs(:,j)=[xb(j),yb(j),zb(j),vx(j),vy(j),vz(j)]
+    initial = 0.d0
+    state = 0.d0
+    ybs = 0.d0
+    if (npl > 0) then
+        call kepler_state(0.d0, jacobi)
+        initial = transpose(jacobi)
+        if (status == 2) then
+            return
+        endif
+        call coord_j2h(nbod, gm, initial(:, 1), initial(:, 2), initial(:, 3), &
+            initial(:, 4), initial(:, 5), initial(:, 6), state(:, 1), state(:, 2), &
+            state(:, 3), state(:, 4), state(:, 5), state(:, 6))
+        call coord_h2b(nbod, gm, state(:, 1), state(:, 2), state(:, 3), &
+            state(:, 4), state(:, 5), state(:, 6), xb, yb, zb, vx, vy, vz, msys)
+        do j = 1, nbod
+            ybs(:, j) = [xb(j), yb(j), zb(j), vx(j), vy(j), vz(j)]
         enddo
     endif
-    clock=0.d0; work=0
-    do i=1,nobs
-        target=times(i)*day
-        if(mode==0) then
-            call kepler_state(target,jacobi)
-            if(status==2) return
-            do j=1,npl
-                geometry(i,j,1:3)=jacobi(1:3,j+1)/rstar
-                geometry(i,j,4:6)=jacobi(4:6,j+1)*day/rstar
+    clock = 0.d0
+    work = 0
+    do i = 1, nobs
+        target = times(i) * day
+        if (mode == 0) then
+            call kepler_state(target, jacobi)
+            if (status == 2) then
+                return
+            endif
+            do j = 1, npl
+                geometry(i, j, 1:3) = jacobi(1:3, j + 1) / rstar
+                geometry(i, j, 4:6) = jacobi(4:6, j + 1) * day / rstar
             enddo
             cycle
         endif
-        do while(npl>0 .and. abs(target-clock)>max(1.d-8,abs(target)*2.d-15))
-            work=work+1
-            if(work>max_steps) then
-                status=4; return
+        do while (npl > 0 .and. abs(target - clock) > max(1.d-8, abs(target) * 2.d-15))
+            work = work + 1
+            if (work > max_steps) then
+                status = 4
+                return
             endif
-            h=sign(min(step,abs(target-clock)),target-clock); previous=clock
-            call bs_int_pl(nbod,0,gm,0.d0,0.d0,clock,h,ybs,tolerance)
-            if(.not.all(ieee_is_finite(ybs(:,1:nbod))) .or. .not.ieee_is_finite(clock)) then
-                status=5; return
+            h = sign(min(step, abs(target - clock)), target - clock)
+            previous = clock
+            call bs_int_pl(nbod, 0, gm, 0.d0, 0.d0, clock, h, ybs, tolerance)
+            if (.not.all(ieee_is_finite(ybs(:, 1:nbod))) .or. .not.ieee_is_finite(clock)) then
+                status = 5
+                return
             endif
-            if(clock==previous .or. (clock-previous)*(target-previous)<=0.d0) then
-                status=5; return
+            if (clock == previous .or. (clock - previous) * (target - previous) <= 0.d0) then
+                status = 5
+                return
             endif
         enddo
-        do j=1,npl
-            geometry(i,j,1:3)=(ybs(1:3,j+1)-ybs(1:3,1))/rstar
-            geometry(i,j,4:6)=(ybs(4:6,j+1)-ybs(4:6,1))*day/rstar
+        do j = 1, npl
+            geometry(i, j, 1:3) = (ybs(1:3, j + 1) - ybs(1:3, 1)) / rstar
+            geometry(i, j, 4:6) = (ybs(4:6, j + 1) - ybs(4:6, 1)) * day / rstar
         enddo
     enddo
-    status=0
+    status = 0
 contains
-    subroutine kepler_state(t,s)
+    subroutine kepler_state(t, s)
         real(8), intent(in) :: t
-        real(8), intent(out) :: s(6,10)
+        real(8), intent(out) :: s(6, 10)
         real(8) :: eccentricity, inc, node, omega, anomaly, axis, gm_inner
-        real(8) :: E,lo,hi,f,trial,den,x,y,vx,vy,sq,cp,sp,co,so,ci,si
-        real(8) :: d1(3),d2(3)
-        integer :: p,k
-        s=0.d0
-        do p=1,npl
-            eccentricity=elements(p,2); omega=elements(p,3)*pi/180.d0
-            anomaly=modulo(elements(p,4)*pi/180.d0+2.d0*pi*t/(elements(p,1)*day),2.d0*pi)
-            inc=elements(p,5)*pi/180.d0; node=elements(p,6)*pi/180.d0
-            axis=semiaxis(p); gm_inner=inner(p)
-            anomaly=modulo(anomaly+pi,2.d0*pi)-pi
-            lo=-pi; hi=pi; E=anomaly
-            do k=1,100
-                f=E-eccentricity*sin(E)-anomaly
-                if(abs(f)<2.d-15) exit
-                if(f<0.d0) then
-                    lo=E
-                else
-                    hi=E
+        real(8) :: E, lo, hi, f, trial, den, x, y, vx, vy, sq, cp, sp, co, so, ci, si
+        real(8) :: d1(3), d2(3)
+        integer :: p, k
+        s = 0.d0
+        do p = 1, npl
+            eccentricity = elements(p, 2)
+            omega = elements(p, 3) * pi / 180.d0
+            anomaly = modulo(elements(p, 4) * pi / 180.d0 + 2.d0 * pi * t / (elements(p, 1) * day), 2.d0 * pi)
+            inc = elements(p, 5) * pi / 180.d0
+            node = elements(p, 6) * pi / 180.d0
+            axis = semiaxis(p)
+            gm_inner = inner(p)
+            anomaly = modulo(anomaly + pi, 2.d0 * pi) - pi
+            lo = -pi
+            hi = pi
+            E = anomaly
+            do k = 1, 100
+                f = E - eccentricity * sin(E) - anomaly
+                if (abs(f) < 2.d-15) then
+                    exit
                 endif
-                trial=E-f/(1.d0-eccentricity*cos(E))
-                if(trial<=lo .or. trial>=hi) trial=0.5d0*(lo+hi)
-                E=trial
+                if (f < 0.d0) then
+                    lo = E
+                else
+                    hi = E
+                endif
+                trial = E - f / (1.d0 - eccentricity * cos(E))
+                if (trial <= lo .or. trial >= hi) then
+                    trial = 0.5d0 * (lo + hi)
+                endif
+                E = trial
             enddo
-            if(k>100) then
-                status=2; return
+            if (k > 100) then
+                status = 2
+                return
             endif
             ! Direct cos is essential at conjunction: recovering cos from
             ! sqrt(1-sin**2), as in the legacy helper, loses timing precision.
-            cp=cos(omega); sp=sin(omega); co=cos(node); so=sin(node)
-            ci=cos(inc); si=sin(inc)
-            d1=[cp*co-sp*so*ci,cp*so+sp*co*ci,sp*si]
-            d2=[-sp*co-cp*so*ci,-sp*so+cp*co*ci,cp*si]
-            sq=sqrt(1.d0-eccentricity**2); den=1.d0-eccentricity*cos(E)
-            x=axis*(cos(E)-eccentricity); y=axis*sq*sin(E)
-            vx=-2.d0*pi*axis/(elements(p,1)*day)*sin(E)/den
-            vy=2.d0*pi*axis/(elements(p,1)*day)*sq*cos(E)/den
-            s(1:3,p+1)=d1*x+d2*y
-            s(4:6,p+1)=d1*vx+d2*vy
+            cp = cos(omega)
+            sp = sin(omega)
+            co = cos(node)
+            so = sin(node)
+            ci = cos(inc)
+            si = sin(inc)
+            d1 = [cp * co - sp * so * ci, cp * so + sp * co * ci, sp * si]
+            d2 = [ -sp * co - cp * so * ci, -sp * so + cp * co * ci, cp * si]
+            sq = sqrt(1.d0 - eccentricity ** 2)
+            den = 1.d0 - eccentricity * cos(E)
+            x = axis * (cos(E) - eccentricity)
+            y = axis * sq * sin(E)
+            vx = -2.d0 * pi * axis / (elements(p, 1) * day) * sin(E) / den
+            vy = 2.d0 * pi * axis / (elements(p, 1) * day) * sq * cos(E) / den
+            s(1:3, p + 1) = d1 * x + d2 * y
+            s(4:6, p + 1) = d1 * vx + d2 * vy
         enddo
     end subroutine
 
 end subroutine rv_transit_geometry_core
 
 ! Isolated instantaneous depth for a planet, per passband.
-subroutine rv_transit_event_flux(distance,radius,law,coeff,nquad,flux,status,nobs)
+subroutine rv_transit_event_flux(distance, radius, law, coeff, nquad, flux, status, nobs)
     implicit none
-    integer,intent(in) :: nobs,law,nquad
-    real(8),intent(in) :: distance(nobs),radius,coeff(4)
-    real(8),intent(out) :: flux(nobs)
-    integer,intent(out) :: status
-    real(8) :: gx(nquad),gw(nquad),norm,d(1),p(1),phi(1)
+    integer, intent(in) :: nobs, law, nquad
+    real(8), intent(in) :: distance(nobs), radius, coeff(4)
+    real(8), intent(out) :: flux(nobs)
+    integer, intent(out) :: status
+    real(8) :: gx(nquad), gw(nquad), norm, d(1), p(1), phi(1)
     integer :: i
-    flux=1.d0
-    call rv_transit_profile(law,coeff,norm,status)
-    if(status/=0) return
-    call rv_transit_quadrature(nquad,gx,gw)
-    p(1)=radius; phi=0.d0
-    do i=1,nobs
-        d(1)=distance(i)
-        call rv_transit_disk(1,d,p,phi,law,coeff,nquad,gx,gw,norm,flux(i))
+    flux = 1.d0
+    call rv_transit_profile(law, coeff, norm, status)
+    if (status /= 0) then
+        return
+    endif
+    call rv_transit_quadrature(nquad, gx, gw)
+    p(1) = radius
+    phi = 0.d0
+    do i = 1, nobs
+        d(1) = distance(i)
+        call rv_transit_disk(1, d, p, phi, law, coeff, nquad, gx, gw, norm, flux(i))
     enddo
 end subroutine rv_transit_event_flux
 
 ! Shared stellar density in kg/m^3, matching GUI get_aR_from_rho constants.
 ! Radius follows the same stellar GM used by the Newtonian integrator.
-subroutine rv_transit_density(period,rho_star,stellar_mass,scaled_axis,stellar_radius,status,npl)
+subroutine rv_transit_density(period, rho_star, stellar_mass, scaled_axis, stellar_radius, status, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: npl
-    real(8),intent(in) :: period(npl),rho_star,stellar_mass
-    real(8),intent(out) :: scaled_axis(npl),stellar_radius
-    integer,intent(out) :: status
-    real(8),parameter :: pi=3.1415926535897932384626433832795d0,G=6.67408d-11
-    status=1; scaled_axis=0.d0; stellar_radius=0.d0
-    if(.not.all(ieee_is_finite(period))) return
-    if(.not.ieee_is_finite(rho_star) .or. .not.ieee_is_finite(stellar_mass)) return
-    if(rho_star<=0.d0 .or. stellar_mass<=0.d0 .or. any(period<=0.d0)) return
-    scaled_axis=(G*rho_star*(period*86400.d0)**2/(3.d0*pi))**(1.d0/3.d0)
-    stellar_radius=(3.d0*stellar_mass*1.32712440018d20/(4.d0*pi*G*rho_star))**(1.d0/3.d0)/6.957d8
-    if(.not.all(ieee_is_finite(scaled_axis)) .or. .not.ieee_is_finite(stellar_radius)) return
-    status=0
+    integer, intent(in) :: npl
+    real(8), intent(in) :: period(npl), rho_star, stellar_mass
+    real(8), intent(out) :: scaled_axis(npl), stellar_radius
+    integer, intent(out) :: status
+    real(8), parameter :: pi = 3.1415926535897932384626433832795d0, G = 6.67408d-11
+    status = 1
+    scaled_axis = 0.d0
+    stellar_radius = 0.d0
+    if (.not.all(ieee_is_finite(period))) then
+        return
+    endif
+    if (.not.ieee_is_finite(rho_star) .or. .not.ieee_is_finite(stellar_mass)) then
+        return
+    endif
+    if (rho_star <= 0.d0 .or. stellar_mass <= 0.d0 .or. any(period <= 0.d0)) then
+        return
+    endif
+    scaled_axis = (G * rho_star * (period * 86400.d0) ** 2 / (3.d0 * pi)) ** (1.d0 / 3.d0)
+    stellar_radius = (3.d0 * stellar_mass * 1.32712440018d20 / (4.d0 * pi * G * rho_star)) ** (1.d0 / 3.d0) / 6.957d8
+    if (.not.all(ieee_is_finite(scaled_axis)) .or. .not.ieee_is_finite(stellar_radius)) then
+        return
+    endif
+    status = 0
 end subroutine rv_transit_density
 
 ! One trajectory, RV + transit observations, and normalized Gaussian likelihood.
 ! Sample/observation times are elapsed days from epoch. sample_owner maps exposure
 ! subsamples to original observation order; Python sorts only the expanded grid.
 ! kind=1 RV [m/s], kind=2 transit [normalized flux]. Dataset IDs remain 1..60.
-subroutine rv_transit_likelihood(sample_time,sample_owner,data_time,dataset,kind,observed,uncertainty,covariate, &
-        planets,planet_mass,stellar_mass,stellar_radius,epoch,model_mode,jacobi_mode,phase_mode,t0_input, &
-        ld_laws,transit_sets,rv_sets,baseline,rv_trend,nquad,step_days,tolerance,max_steps, &
-        rv,flux,data_model,residual,variance,point_loglik,by_dataset,component_loglik,loglik,chi2, &
-        planet_radius,rv_parts,mean_anomaly,transit_epoch,status,nsample,nobs,npl)
+subroutine rv_transit_likelihood(sample_time, sample_owner, data_time, dataset, kind, observed, uncertainty, &
+    covariate, &
+        planets, planet_mass, stellar_mass, stellar_radius, epoch, model_mode, jacobi_mode, phase_mode, t0_input, &
+        ld_laws, transit_sets, rv_sets, baseline, rv_trend, nquad, step_days, tolerance, max_steps, &
+        rv, flux, data_model, residual, variance, point_loglik, by_dataset, component_loglik, loglik, chi2, &
+        planet_radius, rv_parts, mean_anomaly, transit_epoch, status, nsample, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: nsample,nobs,npl,model_mode,jacobi_mode,phase_mode,nquad,max_steps
-    integer,intent(in) :: sample_owner(nsample),dataset(nobs),kind(nobs),ld_laws(60)
-    real(8),intent(in) :: sample_time(nsample),data_time(nobs),observed(nobs),uncertainty(nobs),covariate(nobs)
-    real(8),intent(in) :: planets(npl,9),planet_mass(9),stellar_mass,stellar_radius,epoch,t0_input(9)
-    real(8),intent(in) :: transit_sets(60,6),rv_sets(60,2),baseline(60,3),rv_trend(2),step_days,tolerance
-    real(8),intent(out) :: rv(nobs),flux(nobs),data_model(nobs),residual(nobs),variance(nobs),point_loglik(nobs)
-    real(8),intent(out) :: by_dataset(60,2),component_loglik(2),chi2(2),planet_radius(9),rv_parts(nobs,npl)
-    real(8),intent(out) :: mean_anomaly(9),transit_epoch(9)
-    real(8),intent(out) :: loglik
-    integer,intent(out) :: status
-    real(8),parameter :: logtwopi=1.837877066409345483560659472811d0
-    real(8) :: local_planets(npl,9),sample_rv(nsample),sample_flux(nsample),sample_shifted(nsample)
-    real(8) :: sample_jitter(nsample),sample_parts(nsample,npl),radii(npl),exposure(60)
-    real(8) :: compensation(60,2),chi_comp(2),term,corrected,total,value,scatter,noise
-    integer :: sample_dataset(nsample),counts(nobs),samples(60),i,d,k,j
-    status=6
-    rv=0.d0; flux=1.d0; data_model=0.d0; residual=0.d0; variance=0.d0; point_loglik=0.d0
-    loglik=0.d0; by_dataset=0.d0; component_loglik=0.d0; chi2=0.d0; planet_radius=0.d0
-    mean_anomaly=0.d0; transit_epoch=0.d0; rv_parts=0.d0
-    if(nobs<1 .or. nsample<1 .or. npl<0 .or. npl>9) return
-    if(model_mode<0 .or. model_mode>1 .or. jacobi_mode<0 .or. jacobi_mode>1) return
-    if(phase_mode<0 .or. phase_mode>1 .or. (model_mode==1 .and. phase_mode/=0)) return
-    if(any(sample_owner<1) .or. any(sample_owner>nobs)) return
-    if(any(dataset<1) .or. any(dataset>60) .or. any(kind<1) .or. any(kind>2)) return
-    if(.not.all(ieee_is_finite(sample_time)) .or. .not.all(ieee_is_finite(data_time))) return
-    if(.not.all(ieee_is_finite(observed)) .or. .not.all(ieee_is_finite(uncertainty))) return
-    if(.not.all(ieee_is_finite(covariate)) .or. any(uncertainty<0.d0)) return
-    if(.not.all(ieee_is_finite(rv_sets)) .or. .not.all(ieee_is_finite(baseline))) return
-    if(.not.all(ieee_is_finite(rv_trend)) .or. .not.ieee_is_finite(epoch)) return
-    if(any(rv_sets(:,2)<0.d0) .or. any(baseline(:,3)<0.d0)) return
-    counts=0
-    do i=1,nsample
-        j=sample_owner(i); counts(j)=counts(j)+1; sample_dataset(i)=dataset(j)
+    integer, intent(in) :: nsample, nobs, npl, model_mode, jacobi_mode, phase_mode, nquad, max_steps
+    integer, intent(in) :: sample_owner(nsample), dataset(nobs), kind(nobs), ld_laws(60)
+    real(8), intent(in) :: sample_time(nsample), data_time(nobs), observed(nobs), uncertainty(nobs), covariate(nobs)
+    real(8), intent(in) :: planets(npl, 9), planet_mass(9), stellar_mass, stellar_radius, epoch, t0_input(9)
+    real(8), intent(in) :: transit_sets(60, 6), rv_sets(60, 2), baseline(60, 3), rv_trend(2), step_days, tolerance
+    real(8), intent(out) :: rv(nobs), flux(nobs), data_model(nobs), residual(nobs), variance(nobs), &
+        point_loglik(nobs)
+    real(8), intent(out) :: by_dataset(60, 2), component_loglik(2), chi2(2), planet_radius(9), rv_parts(nobs, npl)
+    real(8), intent(out) :: mean_anomaly(9), transit_epoch(9)
+    real(8), intent(out) :: loglik
+    integer, intent(out) :: status
+    real(8), parameter :: logtwopi = 1.837877066409345483560659472811d0
+    real(8) :: local_planets(npl, 9), sample_rv(nsample), sample_flux(nsample), sample_shifted(nsample)
+    real(8) :: sample_east(nsample, npl), sample_north(nsample, npl)
+    real(8) :: sample_jitter(nsample), sample_parts(nsample, npl), radii(npl), exposure(60)
+    real(8) :: compensation(60, 2), chi_comp(2), term, corrected, total, value, scatter, noise
+    integer :: sample_dataset(nsample), counts(nobs), samples(60), i, d, k, j
+    status = 6
+    rv = 0.d0
+    flux = 1.d0
+    data_model = 0.d0
+    residual = 0.d0
+    variance = 0.d0
+    point_loglik = 0.d0
+    loglik = 0.d0
+    by_dataset = 0.d0
+    component_loglik = 0.d0
+    chi2 = 0.d0
+    planet_radius = 0.d0
+    mean_anomaly = 0.d0
+    transit_epoch = 0.d0
+    rv_parts = 0.d0
+    if (nobs < 1 .or. nsample < 1 .or. npl < 0 .or. npl > 9) then
+        return
+    endif
+    if (model_mode < 0 .or. model_mode > 2 + 2 ** npl - 1 .or. jacobi_mode < 0 .or. jacobi_mode > 1) then
+        return
+    endif
+    if (phase_mode < 0 .or. phase_mode > 1 .or. (model_mode >= 1 .and. phase_mode /= 0)) then
+        return
+    endif
+    if (any(sample_owner < 1) .or. any(sample_owner > nobs)) then
+        return
+    endif
+    if (any(dataset < 1) .or. any(dataset > 60) .or. any(kind < 1) .or. any(kind > 2)) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(sample_time)) .or. .not.all(ieee_is_finite(data_time))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(observed)) .or. .not.all(ieee_is_finite(uncertainty))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(covariate)) .or. any(uncertainty < 0.d0)) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(rv_sets)) .or. .not.all(ieee_is_finite(baseline))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(rv_trend)) .or. .not.ieee_is_finite(epoch)) then
+        return
+    endif
+    if (any(rv_sets(:, 2) < 0.d0) .or. any(baseline(:, 3) < 0.d0)) then
+        return
+    endif
+    counts = 0
+    do i = 1, nsample
+        j = sample_owner(i)
+        counts(j) = counts(j) + 1
+        sample_dataset(i) = dataset(j)
     enddo
-    if(any(counts==0)) return
-    local_planets=planets
-    if(npl>0) then
-        call rv_transit_phase(planets(:,2),planets(:,3),planets(:,4),planets(:,5), &
-            epoch,t0_input(1:npl),phase_mode,mean_anomaly(1:npl),transit_epoch(1:npl),status,npl)
-        if(status/=0) return
-        local_planets(:,5)=mean_anomaly(1:npl)
+    if (any(counts == 0)) then
+        return
+    endif
+    local_planets = planets
+    if (npl > 0) then
+        call rv_transit_phase(planets(:, 2), planets(:, 3), planets(:, 4), planets(:, 5), &
+            epoch, t0_input(1:npl), phase_mode, mean_anomaly(1:npl), transit_epoch(1:npl), status, npl)
+        if (status /= 0) then
+            return
+        endif
+        local_planets(:, 5) = mean_anomaly(1:npl)
     endif
     ! RV-only scoring need not integrate stellar occultation at every sample.
-    if(all(kind==1)) local_planets(:,9)=0.d0
-    if(model_mode==0 .or. npl==0) then
-        exposure=0.d0; samples=1
-        call rv_transit_model_parts(sample_time,sample_dataset,local_planets,stellar_radius,0.d0, &
-            ld_laws,transit_sets,exposure,samples,nquad,sample_rv,sample_flux,sample_shifted, &
-            sample_jitter,radii,sample_parts,status,nsample,npl)
-    else
-        call rv_transit_nbody_core(sample_time,sample_dataset,local_planets(:,2:7),planet_mass(1:npl), &
-            local_planets(:,9),stellar_mass,stellar_radius,ld_laws,transit_sets,nquad, &
-            step_days,tolerance,max_steps,jacobi_mode,sample_rv,sample_flux,sample_shifted, &
-            sample_jitter,radii,sample_parts,status,nsample,npl)
+    if (all(kind == 1)) then
+        local_planets(:, 9) = 0.d0
     endif
-    if(status/=0) return
-    planet_radius(1:npl)=planets(:,9)*stellar_radius
-    flux=0.d0
-    do i=1,nsample
-        j=sample_owner(i)
-        rv(j)=rv(j)+sample_rv(i)/counts(j)
-        flux(j)=flux(j)+sample_flux(i)/counts(j)
-        rv_parts(j,:)=rv_parts(j,:)+sample_parts(i,:)/counts(j)
+    if (model_mode == 0 .or. npl == 0) then
+        exposure = 0.d0
+        samples = 1
+        call rv_transit_model_parts(sample_time, sample_dataset, local_planets, stellar_radius, 0.d0, &
+            ld_laws, transit_sets, exposure, samples, nquad, sample_rv, sample_flux, sample_shifted, &
+            sample_jitter, radii, sample_parts, status, nsample, npl)
+    else if (model_mode >= 2) then
+        ! Mixed native RV likelihood. Photometry/timing require a separate
+        ! mixed occultation model and are explicitly rejected at this boundary.
+        if (any(kind /= 1)) return
+        call mixed_orbit_model(sample_time, local_planets(:, 2:7), local_planets(:, 1), stellar_mass, &
+            model_mode, step_days, tolerance, max_steps, jacobi_mode, sample_parts, &
+            sample_east, sample_north, status, nsample, npl)
+        sample_rv = sum(sample_parts, dim=2)
+        sample_flux = 1.d0
+        radii = 0.d0
+    else
+        call rv_transit_nbody_core(sample_time, sample_dataset, local_planets(:, 2:7), planet_mass(1:npl), &
+            local_planets(:, 9), stellar_mass, stellar_radius, ld_laws, transit_sets, nquad, &
+            step_days, tolerance, max_steps, jacobi_mode, sample_rv, sample_flux, sample_shifted, &
+            sample_jitter, radii, sample_parts, status, nsample, npl)
+    endif
+    if (status /= 0) then
+        return
+    endif
+    planet_radius(1:npl) = planets(:, 9) * stellar_radius
+    flux = 0.d0
+    do i = 1, nsample
+        j = sample_owner(i)
+        rv(j) = rv(j) + sample_rv(i) / counts(j)
+        flux(j) = flux(j) + sample_flux(i) / counts(j)
+        rv_parts(j, :) = rv_parts(j, :) + sample_parts(i, :) / counts(j)
     enddo
-    compensation=0.d0; chi_comp=0.d0; status=6
-    do i=1,nobs
-        d=dataset(i); k=kind(i)
-        rv(i)=rv(i)+rv_trend(1)*data_time(i)+rv_trend(2)*data_time(i)**2
-        if(k==1) then
-            data_model(i)=rv(i)+rv_sets(d,1)
-            noise=rv_sets(d,2)
+    compensation = 0.d0
+    chi_comp = 0.d0
+    status = 6
+    do i = 1, nobs
+        d = dataset(i)
+        k = kind(i)
+        rv(i) = rv(i) + rv_trend(1) * data_time(i) + rv_trend(2) * data_time(i) ** 2
+        if (k == 1) then
+            data_model(i) = rv(i) + rv_sets(d, 1)
+            noise = rv_sets(d, 2)
         else
-            value=flux(i)+baseline(d,1)*covariate(i)+baseline(d,2)*covariate(i)**2
-            data_model(i)=value*baseline(d,3)+1.d0-baseline(d,3)-transit_sets(d,1)
-            noise=transit_sets(d,2)
+            value = flux(i) + baseline(d, 1) * covariate(i) + baseline(d, 2) * covariate(i) ** 2
+            data_model(i) = value * baseline(d, 3) + 1.d0 - baseline(d, 3) - transit_sets(d, 1)
+            noise = transit_sets(d, 2)
         endif
-        variance(i)=uncertainty(i)**2+noise**2
-        residual(i)=observed(i)-data_model(i)
-        if(.not.ieee_is_finite(data_model(i)) .or. .not.ieee_is_finite(variance(i))) return
-        if(variance(i)<=0.d0 .or. .not.ieee_is_finite(residual(i))) return
-        scatter=(residual(i)/sqrt(variance(i)))**2
-        point_loglik(i)=-0.5d0*(scatter+log(variance(i))+logtwopi)
-        if(.not.ieee_is_finite(point_loglik(i))) return
+        variance(i) = uncertainty(i) ** 2 + noise ** 2
+        residual(i) = observed(i) - data_model(i)
+        if (.not.ieee_is_finite(data_model(i)) .or. .not.ieee_is_finite(variance(i))) then
+            return
+        endif
+        if (variance(i) <= 0.d0 .or. .not.ieee_is_finite(residual(i))) then
+            return
+        endif
+        scatter = (residual(i) / sqrt(variance(i))) ** 2
+        point_loglik(i) = -0.5d0 * (scatter + log(variance(i)) + logtwopi)
+        if (.not.ieee_is_finite(point_loglik(i))) then
+            return
+        endif
         ! Compensated sums protect high-precision comparisons over large datasets.
-        corrected=point_loglik(i)-compensation(d,k)
-        total=by_dataset(d,k)+corrected
-        compensation(d,k)=(total-by_dataset(d,k))-corrected
-        by_dataset(d,k)=total
-        corrected=scatter-chi_comp(k)
-        total=chi2(k)+corrected
-        chi_comp(k)=(total-chi2(k))-corrected
-        chi2(k)=total
+        corrected = point_loglik(i) - compensation(d, k)
+        total = by_dataset(d, k) + corrected
+        compensation(d, k) = (total - by_dataset(d, k)) - corrected
+        by_dataset(d, k) = total
+        corrected = scatter - chi_comp(k)
+        total = chi2(k) + corrected
+        chi_comp(k) = (total - chi2(k)) - corrected
+        chi2(k) = total
     enddo
-    component_loglik(1)=sum(by_dataset(:,1)); component_loglik(2)=sum(by_dataset(:,2))
-    loglik=sum(component_loglik)
-    if(.not.ieee_is_finite(loglik) .or. .not.all(ieee_is_finite(chi2))) return
-    status=0
+    component_loglik(1) = sum(by_dataset(:, 1))
+    component_loglik(2) = sum(by_dataset(:, 2))
+    loglik = sum(component_loglik)
+    if (.not.ieee_is_finite(loglik) .or. .not.all(ieee_is_finite(chi2))) then
+        return
+    endif
+    status = 0
 end subroutine rv_transit_likelihood
 
 ! Timing-only TTV dataset likelihood. Detect foreground conjunctions even when
 ! the planet misses the stellar disk, matching TTVFast's event numbering.
 ! All integration and root finding takes place in relative time; observed and
 ! returned midpoints are absolute JD, preserving the legacy residual frame.
-subroutine ttv_likelihood(elements,planet_mass,stellar_mass,epoch,start_time,end_time, &
-        step_days,tolerance,max_steps,jacobi_mode,samples_per_orbit,max_samples,max_events, &
-        dataset,planet,number,observed,uncertainty,event_count,event_model, &
-        data_model,residual,point_loglik,by_dataset,loglik,status,nobs,npl)
+subroutine ttv_likelihood(elements, planet_mass, stellar_mass, epoch, start_time, end_time, &
+        step_days, tolerance, max_steps, jacobi_mode, samples_per_orbit, max_samples, max_events, &
+        dataset, planet, number, observed, uncertainty, event_count, event_model, &
+        data_model, residual, point_loglik, by_dataset, loglik, status, nobs, npl)
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     implicit none
-    integer,intent(in) :: nobs,npl,max_steps,jacobi_mode,samples_per_orbit,max_samples,max_events
-    integer,intent(in) :: dataset(nobs),planet(nobs),number(nobs)
-    real(8),intent(in) :: elements(npl,6),planet_mass(npl),stellar_mass,epoch,start_time,end_time
-    real(8),intent(in) :: step_days,tolerance,observed(nobs),uncertainty(nobs)
-    integer,intent(out) :: event_count(npl),status
-    real(8),intent(out) :: event_model(max_events,npl,4),data_model(nobs),residual(nobs)
-    real(8),intent(out) :: point_loglik(nobs),by_dataset(10),loglik
-    real(8),parameter :: logtwopi=1.837877066409345483560659472811d0
+    integer, intent(in) :: nobs, npl, max_steps, jacobi_mode, samples_per_orbit, max_samples, max_events
+    integer, intent(in) :: dataset(nobs), planet(nobs), number(nobs)
+    real(8), intent(in) :: elements(npl, 6), planet_mass(npl), stellar_mass, epoch, start_time, end_time
+    real(8), intent(in) :: step_days, tolerance, observed(nobs), uncertainty(nobs)
+    integer, intent(out) :: event_count(npl), status
+    real(8), intent(out) :: event_model(max_events, npl, 4), data_model(nobs), residual(nobs)
+    real(8), intent(out) :: point_loglik(nobs), by_dataset(10), loglik
+    real(8), parameter :: logtwopi = 1.837877066409345483560659472811d0
     ! A normalization scale only: timing must not assume a 1-Rsun star
     ! and reject valid ultra-short-period planets around small stars.
-    real(8),parameter :: geometry_scale=1.d-6
-    real(8),parameter :: radius_au=geometry_scale*6.957d8/1.49597892d11
-    real(8),allocatable :: grid(:),geometry(:,:,:)
-    real(8) :: axes(npl),cadence,scale,lo,hi,left,right,middle,h,g0,g1,g,root,clock_time
-    real(8) :: r(3),v(3),compensation(10),corrected,total,span,ngrid_real
-    integer :: ngrid,i,j,k,iteration,d,n,allocation_status
-    status=7;event_count=0;event_model=0.d0;data_model=0.d0;residual=0.d0
-    point_loglik=0.d0;by_dataset=0.d0;loglik=-huge(1.d0)
-    if(npl<1 .or. npl>9 .or. nobs<1 .or. max_events<1 .or. max_samples<4) return
-    if(samples_per_orbit<32 .or. max_steps<1 .or. jacobi_mode<0 .or. jacobi_mode>1) return
-    if(.not.all(ieee_is_finite(elements)) .or. .not.all(ieee_is_finite(planet_mass))) return
-    if(.not.all(ieee_is_finite([stellar_mass,epoch,start_time,end_time,step_days,tolerance]))) return
-    if(stellar_mass<=0.d0 .or. step_days<=0.d0 .or. end_time<=start_time) return
-    if(tolerance<1.d-15 .or. tolerance>1.d-3 .or. any(planet_mass<0.d0)) return
-    if(any(elements(:,1)<=0.d0) .or. any(elements(:,2)<0.d0) .or. any(elements(:,2)>=1.d0)) return
-    if(any(elements(:,5)<0.d0) .or. any(elements(:,5)>180.d0)) return
-    if(any(dataset<1) .or. any(dataset>10) .or. any(planet<1) .or. any(planet>npl)) return
-    if(any(number<1) .or. .not.all(ieee_is_finite(observed))) return
-    if(.not.all(ieee_is_finite(uncertainty)) .or. any(uncertainty<=0.d0)) return
-    scale=minval(elements(:,1)*(1.d0-elements(:,2))**1.5d0/sqrt(1.d0+elements(:,2)))
-    cadence=scale/dble(samples_per_orbit)
-    lo=start_time-epoch;hi=end_time-epoch;span=hi-lo
-    ngrid_real=span/cadence+5.d0
-    status=9
-    if(.not.ieee_is_finite(ngrid_real)) return
-    if(ngrid_real>max_samples .or. ngrid_real*npl*6.d0>64000000.d0) return
-    ngrid=ceiling(span/cadence)+5
-    allocate(grid(ngrid),geometry(ngrid,npl,6),stat=allocation_status)
-    if(allocation_status/=0) return
+    real(8), parameter :: geometry_scale = 1.d-6
+    real(8), parameter :: radius_au = geometry_scale * 6.957d8 / 1.49597892d11
+    real(8), allocatable :: grid(:), geometry(:, :, :)
+    real(8) :: axes(npl), cadence, scale, lo, hi, left, right, middle, h, g0, g1, g, root, clock_time
+    real(8) :: r(3), v(3), compensation(10), corrected, total, span, ngrid_real
+    integer :: ngrid, i, j, k, iteration, d, n, allocation_status
+    status = 7
+    event_count = 0
+    event_model = 0.d0
+    data_model = 0.d0
+    residual = 0.d0
+    point_loglik = 0.d0
+    by_dataset = 0.d0
+    loglik = -huge(1.d0)
+    if (npl < 1 .or. npl > 9 .or. nobs < 1 .or. max_events < 1 .or. max_samples < 4) then
+        return
+    endif
+    if (samples_per_orbit < 32 .or. max_steps < 1 .or. jacobi_mode < 0 .or. jacobi_mode > 1) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(elements)) .or. .not.all(ieee_is_finite(planet_mass))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite([stellar_mass, epoch, start_time, end_time, step_days, tolerance]))) then
+        return
+    endif
+    if (stellar_mass <= 0.d0 .or. step_days <= 0.d0 .or. end_time <= start_time) then
+        return
+    endif
+    if (tolerance < 1.d-15 .or. tolerance > 1.d-3 .or. any(planet_mass < 0.d0)) then
+        return
+    endif
+    if (any(elements(:, 1) <= 0.d0) .or. any(elements(:, 2) < 0.d0) .or. any(elements(:, 2) >= 1.d0)) then
+        return
+    endif
+    if (any(elements(:, 5) < 0.d0) .or. any(elements(:, 5) > 180.d0)) then
+        return
+    endif
+    if (any(dataset < 1) .or. any(dataset > 10) .or. any(planet < 1) .or. any(planet > npl)) then
+        return
+    endif
+    if (any(number < 1) .or. .not.all(ieee_is_finite(observed))) then
+        return
+    endif
+    if (.not.all(ieee_is_finite(uncertainty)) .or. any(uncertainty <= 0.d0)) then
+        return
+    endif
+    scale = minval(elements(:, 1) * (1.d0 - elements(:, 2)) ** 1.5d0 / sqrt(1.d0 + elements(:, 2)))
+    cadence = scale / dble(samples_per_orbit)
+    lo = start_time - epoch
+    hi = end_time - epoch
+    span = hi - lo
+    ngrid_real = span / cadence + 5.d0
+    status = 9
+    if (.not.ieee_is_finite(ngrid_real)) then
+        return
+    endif
+    if (ngrid_real > max_samples .or. ngrid_real * npl * 6.d0 > 64000000.d0) then
+        return
+    endif
+    ngrid = ceiling(span / cadence) + 5
+    allocate(grid(ngrid), geometry(ngrid, npl, 6), stat = allocation_status)
+    if (allocation_status /= 0) then
+        return
+    endif
     ! A sample on either side permits minima exactly at either bound.
-    do i=1,ngrid
-        grid(i)=lo-cadence+(span+2.d0*cadence)*dble(i-1)/dble(ngrid-1)
+    do i = 1, ngrid
+        grid(i) = lo - cadence + (span + 2.d0 * cadence) * dble(i - 1) / dble(ngrid - 1)
     enddo
-    axes=1.d0
-    call rv_transit_geometry_core(grid,elements,planet_mass,axes,stellar_mass,geometry_scale, &
-        1,step_days,tolerance,max_steps,jacobi_mode,geometry,status,ngrid,npl)
-    if(status/=0) return
-    do j=1,npl
-        do i=1,ngrid-1
-            g0=dot_product(geometry(i,j,1:2),geometry(i,j,4:5))
-            g1=dot_product(geometry(i+1,j,1:2),geometry(i+1,j,4:5))
-            if(g0>0.d0 .or. g1<=0.d0) cycle
-            h=grid(i+1)-grid(i);left=0.d0;right=1.d0
-            do iteration=1,64
-                middle=0.5d0*(left+right)
-                call interpolate(middle,r,v)
-                g=dot_product(r(1:2),v(1:2))
-                if(g<=0.d0) then
-                    left=middle
+    axes = 1.d0
+    call rv_transit_geometry_core(grid, elements, planet_mass, axes, stellar_mass, geometry_scale, &
+        1, step_days, tolerance, max_steps, jacobi_mode, geometry, status, ngrid, npl)
+    if (status /= 0) then
+        return
+    endif
+    do j = 1, npl
+        do i = 1, ngrid - 1
+            g0 = dot_product(geometry(i, j, 1:2), geometry(i, j, 4:5))
+            g1 = dot_product(geometry(i + 1, j, 1:2), geometry(i + 1, j, 4:5))
+            if (g0 > 0.d0 .or. g1 <= 0.d0) then
+                cycle
+            endif
+            h = grid(i + 1) - grid(i)
+            left = 0.d0
+            right = 1.d0
+            do iteration = 1, 64
+                middle = 0.5d0 * (left + right)
+                call interpolate(middle, r, v)
+                g = dot_product(r(1:2), v(1:2))
+                if (g <= 0.d0) then
+                    left = middle
                 else
-                    right=middle
+                    right = middle
                 endif
-                if((right-left)*h<1.d-12) exit
+                if ((right - left) * h < 1.d-12) then
+                    exit
+                endif
             enddo
-            root=grid(i)+0.5d0*(left+right)*h
-            call interpolate(0.5d0*(left+right),r,v)
-            if(r(3)<=0.d0 .or. root<lo-1.d-10 .or. root>hi+1.d-10) cycle
-            root=max(lo,min(hi,root));n=event_count(j)+1
-            status=10
-            if(n>max_events) return
-            event_count(j)=n;clock_time=epoch+root
-            event_model(n,j,:)=[dble(n),clock_time, &
-                sqrt(dot_product(r(1:2),r(1:2)))*radius_au, &
-                sqrt(dot_product(v(1:2),v(1:2)))*radius_au]
+            root = grid(i) + 0.5d0 * (left + right) * h
+            call interpolate(0.5d0 * (left + right), r, v)
+            if (r(3) <= 0.d0 .or. root < lo - 1.d-10 .or. root > hi + 1.d-10) then
+                cycle
+            endif
+            root = max(lo, min(hi, root))
+            n = event_count(j) + 1
+            status = 10
+            if (n > max_events) then
+                return
+            endif
+            event_count(j) = n
+            clock_time = epoch + root
+            event_model(n, j, :) = [dble(n), clock_time, &
+                sqrt(dot_product(r(1:2), r(1:2))) * radius_au, &
+                sqrt(dot_product(v(1:2), v(1:2))) * radius_au]
         enddo
     enddo
-    compensation=0.d0;status=8
-    do k=1,nobs
-        j=planet(k);n=number(k);d=dataset(k)
-        if(n>event_count(j)) return
-        data_model(k)=event_model(n,j,2)
-        residual(k)=observed(k)-data_model(k)
-        point_loglik(k)=-0.5d0*((residual(k)/uncertainty(k))**2+2.d0*log(uncertainty(k))+logtwopi)
-        if(.not.ieee_is_finite(point_loglik(k))) return
-        corrected=point_loglik(k)-compensation(d);total=by_dataset(d)+corrected
-        compensation(d)=(total-by_dataset(d))-corrected;by_dataset(d)=total
+    compensation = 0.d0
+    status = 8
+    do k = 1, nobs
+        j = planet(k)
+        n = number(k)
+        d = dataset(k)
+        if (n > event_count(j)) then
+            return
+        endif
+        data_model(k) = event_model(n, j, 2)
+        residual(k) = observed(k) - data_model(k)
+        point_loglik(k) = -0.5d0 * ((residual(k) / uncertainty(k)) ** 2 + 2.d0 * log(uncertainty(k)) + logtwopi)
+        if (.not.ieee_is_finite(point_loglik(k))) then
+            return
+        endif
+        corrected = point_loglik(k) - compensation(d)
+        total = by_dataset(d) + corrected
+        compensation(d) = (total - by_dataset(d)) - corrected
+        by_dataset(d) = total
     enddo
-    loglik=sum(by_dataset)
-    if(.not.ieee_is_finite(loglik)) then
-        status=7;return
+    loglik = sum(by_dataset)
+    if (.not.ieee_is_finite(loglik)) then
+        status = 7
+        return
     endif
-    status=0
+    status = 0
 contains
-    subroutine interpolate(u,position,velocity)
-        real(8),intent(in) :: u
-        real(8),intent(out) :: position(3),velocity(3)
-        real(8) :: u2,u3,p0(3),p1(3),v0(3),v1(3)
-        u2=u*u;u3=u2*u
-        p0=geometry(i,j,1:3);p1=geometry(i+1,j,1:3)
-        v0=geometry(i,j,4:6);v1=geometry(i+1,j,4:6)
-        position=(2*u3-3*u2+1)*p0+(u3-2*u2+u)*h*v0 &
-            +(-2*u3+3*u2)*p1+(u3-u2)*h*v1
-        velocity=((6*u2-6*u)*p0+(-6*u2+6*u)*p1)/h &
-            +(3*u2-4*u+1)*v0+(3*u2-2*u)*v1
+    subroutine interpolate(u, position, velocity)
+        real(8), intent(in) :: u
+        real(8), intent(out) :: position(3), velocity(3)
+        real(8) :: u2, u3, p0(3), p1(3), v0(3), v1(3)
+        u2 = u * u
+        u3 = u2 * u
+        p0 = geometry(i, j, 1:3)
+        p1 = geometry(i + 1, j, 1:3)
+        v0 = geometry(i, j, 4:6)
+        v1 = geometry(i + 1, j, 4:6)
+        position = (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * v0 &
+ + ( -2 * u3 + 3 * u2) * p1 + (u3 - u2) * h * v1
+        velocity = ((6 * u2 - 6 * u) * p0 + ( -6 * u2 + 6 * u) * p1) / h &
+ + (3 * u2 - 4 * u + 1) * v0 + (3 * u2 - 2 * u) * v1
     end subroutine interpolate
 end subroutine ttv_likelihood

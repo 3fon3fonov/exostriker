@@ -116,9 +116,9 @@ def evaluate_ttv_likelihood(planets, number, observed, uncertainty, *, planet=0,
 def from_session_ttv_likelihood(session, *, store=True, publish=False, **options):
     """Read enabled legacy TTV slots, preserving their one-based numbering.
 
-    The TTV-only legacy path places input elements at ttv_times[0], which is
-    therefore the default phase epoch here too. Explicit epoch/start/end options
-    can override that convention. GUI planet assignments retain public slots.
+    Elements refer to the saved orbital epoch, independently of the search
+    bounds. Older TTV-only sessions retain their epoch through migration.
+    Explicit epoch/start/end options override the defaults.
     """
     targets=[session.fit_results]
     if getattr(session,'rvmod',None) is not None and session.rvmod is not session.fit_results:
@@ -160,9 +160,9 @@ def from_session_ttv_likelihood(session, *, store=True, publish=False, **options
             numbers.append(np.asarray(data[0]));observed.append(t);errors.append(np.asarray(data[2]))
             datasets.append(np.full(len(t),d));planets.append(np.full(len(t),slots.index(int(raw)-1)))
         if not observed:raise ValueError('No enabled TTV observations are loaded.')
-        convention=getattr(session,'native_jacobi_convention','auto')
-        if convention=='auto':convention='ttvfast'
-        defaults=dict(stellar_mass=session.params.stellar_mass,epoch=session.ttv_times[0],
+        from native_transit_model import session_jacobi_convention
+        convention=session_jacobi_convention(session)
+        defaults=dict(stellar_mass=session.params.stellar_mass,epoch=session.epoch if session.epoch != 0. else session.ttv_times[0],
                       start=session.ttv_times[0],end=session.ttv_times[2],step=session.ttv_times[1],
                       tolerance=getattr(session,'native_ttv_tolerance',1e-14),
                       jacobi_convention=convention)

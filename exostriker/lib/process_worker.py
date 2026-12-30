@@ -7,9 +7,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 
 import job_serialization
+from calculation_deadline import positive_seconds
 import psutil
 from PyQt6 import QtCore
 from psutil_compat import protect_pid_checks
@@ -99,7 +101,8 @@ class PreparedCalculation:
                  '--warm', str(self.folder)], stdin=subprocess.PIPE, stdout=self.log,
                 stderr=subprocess.STDOUT,
                 env=dict(os.environ, MPLBACKEND='Agg', PYTHONUNBUFFERED='1',
-                         PYTHONIOENCODING='utf-8'), **kwargs)
+                         PYTHONIOENCODING='utf-8',
+                         EXOSTRIKER_STAGE_DEADLINE_PATH=str(self.folder / 'stage_deadline.json')), **kwargs)
         except BaseException:
             self.log.close()
             self.directory.cleanup()
@@ -181,6 +184,11 @@ class ProcessWorker(QtCore.QRunnable):
         super().__init__()
         # Snapshot on the GUI thread, before starting any background work.
         self.request = job_serialization.dumps((fit, operation, options))
+        self.timeout_grace = 30.0 if operation == 'native_joint' else 0.0
+        self.timeout_seconds = 0.0
+        if operation in ('optimize', 'native_joint', 'scipy'):
+            self.timeout_seconds = positive_seconds(
+                options.get('timeout_sec', getattr(fit, 'master_timeout', None)))
         self.prepared = None
         self.signals = CalculationSignals()
         self.stop_event = threading.Event()
@@ -205,19 +213,24 @@ class ProcessWorker(QtCore.QRunnable):
                     runner = self.runner_path
                     env = dict(os.environ, MPLBACKEND='Agg', PYTHONUNBUFFERED='1',
                                PYTHONIOENCODING='utf-8')
+                    stage_path = folder / 'stage_deadline.json'
+                    env['EXOSTRIKER_STAGE_DEADLINE_PATH'] = str(stage_path)
+                    master_deadline = time.monotonic() + self.timeout_seconds if self.timeout_seconds else 0.0
+                    env['EXOSTRIKER_MASTER_DEADLINE'] = str(master_deadline)
                     log_path = folder / 'output.log'
                     with log_path.open('ab') as log, log_path.open('rb') as reader:
                         kwargs = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
                                   if os.name == 'nt' else {'start_new_session': True})
                         if self.prepared is not None:
                             self.process = self.prepared.process
-                            self.process.stdin.write((json.dumps({'cwd': os.getcwd()}) + '\n').encode())
+                            self.process.stdin.write((json.dumps({'cwd': os.getcwd(), 'master_deadline': master_deadline}) + '\n').encode())
                             self.process.stdin.flush()
                         else:
                             self.process = subprocess.Popen(
                                 [sys.executable, '-u', str(runner), str(request), str(response)],
                                 stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
                                 env=env, **kwargs)
+                        started = time.monotonic()
                         try:
                             root = psutil.Process(self.process.pid)
                             while True:
@@ -236,6 +249,20 @@ class ProcessWorker(QtCore.QRunnable):
                                     if self.stop_event.is_set():
                                         status, payload = 'cancelled', None
                                     break
+                                now = time.monotonic()
+                                if self.timeout_seconds and now - started >= self.timeout_seconds + self.timeout_grace:
+                                    raise TimeoutError(
+                                        f'Master fit timeout reached ({self.timeout_seconds:g} s). '
+                                        'The calculation was stopped; the previous fit is retained.')
+                                if stage_path.exists():
+                                    try:
+                                        stage = json.loads(stage_path.read_text())
+                                    except FileNotFoundError:
+                                        stage = None
+                                    if stage is not None and now >= stage['deadline']:
+                                        raise TimeoutError(
+                                            f"{stage['label']} timeout reached ({stage['seconds']:g} s). "
+                                            'The calculation was stopped; the previous fit is retained.')
                                 if self.process.poll() is not None:
                                     raise RuntimeError(
                                         f'Calculation process exited with code {self.process.returncode} '

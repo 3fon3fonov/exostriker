@@ -1,6 +1,6 @@
 """Keep display controls usable while a private scientific job is running."""
 import copy
-from PyQt6 import QtWidgets
+from PyQt6 import QtCore, QtWidgets
 
 # These actions alter data/parameters or launch another numerical job, even
 # though their buttons happen to live alongside a plot.
@@ -42,19 +42,59 @@ _DISPLAY_FIELDS = (
 )
 
 
+class ControlLock(QtCore.QObject):
+    """Keep individual scientific editors locked through intermediate updates."""
+
+    def __init__(self, controls):
+        super().__init__()
+        self.controls = {control for control in controls
+                         if isinstance(control, QtWidgets.QWidget)}
+        self.active = True
+        for control in self.controls:
+            control.installEventFilter(self)
+
+    def eventFilter(self, control, event):
+        if self.active and event.type() == QtCore.QEvent.Type.EnabledChange:
+            if control.isEnabledTo(control.parentWidget()):
+                control.setEnabled(False)
+        return False
+
+    def release(self):
+        """Remove guards before restoring each editor's original enabled state."""
+        self.active = False
+        for control in self.controls:
+            control.removeEventFilter(self)
+        self.controls.clear()
+
+
 def lockable_controls(gui, controls):
     """Exclude presentation controls; leave their existing enabled state intact."""
     roots = [getattr(gui, name, None) for name in (
         'plot_tabs', 'plot_options_tabs', 'tabWidget_7', 'rv_phase_options',
-        'N_body_tab', 'dialog_select_param_cornerplot')]
+        'N_body_tab', 'dialog_select_param_cornerplot',
+        'tab_22', 'tab_31')]
     transit_phase = getattr(gui, 'transit_phase_view', None)
     roots.append(getattr(transit_phase, 'dialog', None))
     roots = [root for root in roots if isinstance(root, QtWidgets.QWidget)]
     locked = []
     for control in controls:
+        # Tab-bar scroll buttons navigate pages without changing the model.
+        if (isinstance(control, QtWidgets.QWidget)
+                and isinstance(control.parentWidget(), QtWidgets.QTabBar)):
+            continue
+        if 'readme' in getattr(control, 'objectName', lambda: '')().lower():
+            continue
         if getattr(control, 'objectName', lambda: '')() in (
                 'button_orb_evol', 'run_orb_evol_arbitary', 'More_info'):
             continue
+        if isinstance(control, QtWidgets.QWidget):
+            in_plot = any((root is control or root.isAncestorOf(control) for root in roots))
+            if in_plot and control.objectName() not in _LOCKED_BUTTONS:
+                # Include editors inside a display spin box/combo box and
+                # menus belonging to the independent Notes editor as well.
+                locked_parent = control.parentWidget()
+                if locked_parent is None or locked_parent.objectName() not in _LOCKED_BUTTONS:
+                    continue
         if isinstance(control, QtWidgets.QMenuBar):
             # Keep menus usable while the worker fits its private snapshot.
             locked.extend(action.menu() for action in control.actions()
@@ -62,26 +102,9 @@ def lockable_controls(gui, controls):
                           and action.menu().objectName() not in (
                               'menuRVmod', 'menuEdit', 'menuview', 'menuHelp', 'menuSettings'))
             continue
-        if isinstance(control, QtWidgets.QWidget):
-            in_plot = any((root is control or root.isAncestorOf(control) for root in roots))
-            if in_plot and control.objectName() not in _LOCKED_BUTTONS:
-                # Include editors inside a plot spin box/combo box as well.
-                locked_parent = control.parentWidget()
-                if locked_parent is None or locked_parent.objectName() not in _LOCKED_BUTTONS:
-                    continue
         locked.append(control)
-    # Auto fit publishes intermediate models, whose synchronization may enable
-    # individual editors. Lock their scientific pages as well so they remain
-    # unavailable throughout the run, without disabling the independent tabs.
-    parameters = getattr(gui, 'param_tabs', None)
-    if isinstance(parameters, QtWidgets.QTabWidget):
-        for index in range(parameters.count()):
-            page = parameters.widget(index)
-            if page.objectName() not in ('N_body_tab', 'plot_options_tabs'):
-                locked.append(page)
-    data = getattr(gui, 'tabWidget_data_section', None)
-    if isinstance(data, QtWidgets.QWidget):
-        locked.append(data)
+    # Lock editors individually. Their panels, labels and nested tab bars
+    # remain enabled for inspection; ControlLock guards later synchronization.
     return locked
 
 

@@ -6,6 +6,7 @@ picklable model inputs; each trial creates fresh parameter dictionaries.
 from types import SimpleNamespace
 import copy
 import numpy as np
+from orbital_conventions import reference_slot, resolve_jacobi
 from native_likelihood import from_session_likelihood
 from native_transit_model import from_session, _mass_axes
 
@@ -17,9 +18,21 @@ def configure(session, opt):
     configure_activity_gp(session, opt)
     from magnetic_cycle import configure as configure_cycle, active as cycle_active
     configure_cycle(session, opt)
+    from orbital_conventions import ensure_settings
+    ensure_settings(session)
+    if session.mod_dynamical and (session.type_fit.get('Transit') or session.type_fit.get('TTV')):
+        from mixed_dynamics import dynamical_mask
+        if session.gr_flag:
+            raise ValueError('Joint dynamical transit/TTV fitting with GR needs a shared relativistic trajectory; this combination is not supported.')
+        if any(session.omega_dot[i] != 0. or session.omega_dot_use[i] for i in np.flatnonzero(session.use_planet)):
+            raise ValueError('Joint dynamical transit/TTV fitting with apsidal precession needs a shared precessing trajectory; this combination is not supported.')
+        if dynamical_mask(session) is not None:
+            raise ValueError('Joint transit/TTV fitting with mixed dynamical subsets is not supported.')
     backend = getattr(session, 'transit_likelihood_backend', 'auto')
     if backend not in ('auto', 'native', 'legacy'):
         raise ValueError('transit_likelihood_backend must be auto, native or legacy.')
+    from native_absolute_astrometry import session_options
+    opt['astrometry_native_options'] = session_options(session)
     reason = None
     from stellar_parameters import fitted_stellar, radius_mode
     from relative_astrometry import enabled as relative_enabled
@@ -27,22 +40,20 @@ def configure(session, opt):
     rv_only = rv_only_model(session) and not session.type_fit.get('AST', False)
     if rv_only:
         reason = 'RV-only likelihood uses the RV backend'
-    elif not (session.type_fit.get('Transit') or session.type_fit.get('TTV') or fitted_stellar(session) or relative_enabled(session)):
+    elif not (session.type_fit.get('Transit') or session.type_fit.get('TTV')
+              or fitted_stellar(session) or relative_enabled(session)
+              or (session.type_fit.get('AST') and getattr(session, 'use_ast_hipp_gaia', False))):
         reason = 'transit/timing likelihood is not selected'
     elif cycle_active(session):
         reason = 'deterministic magnetic cycle (Python likelihood)'
     elif session.rtg[1] or session.rtg[3]:
         reason = 'Gaussian processes'
-    elif opt['AST'] and getattr(session, 'use_ast_hipp_gaia', False):
-        reason = 'absolute astrometry'
     elif opt['AMD_stab'] or opt['Nbody_stab']:
         reason = 'stability penalties'
     elif opt['gr_flag']:
         reason = 'general relativity'
     elif session.get_TTVs[0]:
         reason = 'independent per-event transit times'
-    elif session.mod_dynamical and bool(np.asarray(session.mixed_fit[0]).item()):
-        reason = 'mixed dynamical subsets'
     elif any((session.omega_dot[i] != 0 or session.omega_dot_use[i] for i in opt['planet_slots'])):
         reason = 'apsidal precession'
     elif any((session.K[i] < 0 for i in opt['planet_slots'])):
@@ -99,6 +110,7 @@ def configure(session, opt):
         'hkl',
         'omega_dot',
         'copl_incl',
+        'mixed_fit',
         'jit_flag',
         'get_TTVs',
     )
@@ -109,7 +121,8 @@ def configure(session, opt):
                   stellar_mass_radius=radius_mode(session),
                   stellar_radius_parameter_index=getattr(session, 'stellar_radius_parameter_index', None))
     values.update(rv_data_sets=session.rv_data_sets, tra_data_sets=session.tra_data_sets,
-                  native_jacobi_convention=getattr(session, 'native_jacobi_convention', 'auto'),
+                  native_jacobi_convention=resolve_jacobi(session),
+                  coplanar_reference_planet=getattr(session, 'coplanar_reference_planet', None),
                   params=SimpleNamespace(stellar_mass=session.params.stellar_mass),
                   fit_results=None, rvmod=None)
     context = SimpleNamespace(**values)
@@ -181,7 +194,7 @@ def trial_session(par, npl, ndset, tr_model, opt):
     sync_stellar(s)
     if s.mod_dynamical and s.copl_incl and len(slots):
         for slot in slots:
-            s.i[slot] = s.i[slots[0]]
+            s.i[slot] = s.i[reference_slot(s)]
     from mass_parameterization import sync_amplitudes
     sync_amplitudes(s)
     return s
@@ -539,6 +552,8 @@ def publish_results(obj, par, opt, tr_model, errors, free_indices):
     if loaded:
         r.transit_data_model_dataset = loaded[0]
         r.transit_data_model = physical[loaded[0]]
+    if s.type_fit.get('RV') and not (s.type_fit.get('Transit') or s.type_fit.get('TTV')):
+        r.transit_model_status = 'RV-only model: transit calculation is not selected'
     if shared and loaded:
         r.transit_model_jd = r.model_jd if same_grid else transit_grid.copy()
         r.transit_model_dataset = loaded[0]
@@ -559,7 +574,8 @@ def publish_results(obj, par, opt, tr_model, errors, free_indices):
     obj.stat_saved = True
     obj.fit_performed = True
     obj.model_saved = True
-    if getattr(obj, 'calculate_transit_events', False):
+    if (getattr(obj, 'calculate_transit_events', False)
+            and (obj.type_fit.get('Transit') or obj.type_fit.get('TTV'))):
         event_grid = model_time_grid(obj, obj.epoch, component='all')
         obj.update_transit_events(start=event_grid[0], end=event_grid[-1], phase=phase, **numerical)
     return result

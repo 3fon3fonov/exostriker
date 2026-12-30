@@ -1,18 +1,11 @@
 """Opt-in Keplerian/N-body RV/transit model; no fitting or GUI state changes."""
 from dataclasses import dataclass
-import hashlib
 import importlib.util
-import os
 from pathlib import Path
-import shlex
-import shutil
-import subprocess
-import sys
-import sysconfig
-import tempfile
 import threading
 
 import numpy as np
+from orbital_conventions import reference_index
 
 _LOCK = threading.RLock()
 _LIBRARY = None
@@ -38,64 +31,23 @@ class TransitRVModel:
 
 
 def _native():
+    """Use the same versioned RVmod library for every native model and fitter."""
     global _LIBRARY
-    if _LIBRARY is not None:
-        return _LIBRARY
-    source = Path(__file__).resolve().parent / 'RV_mod' / 'rvmod'
-    debug = os.environ.get('EXOSTRIKER_TRANSIT_DEBUG', '0') == '1'
-    digest = hashlib.sha256((np.__version__ + str(debug) + 'joint-fit-api-2-relative').encode())
-    for path in [source / 'rvmod_for.f95', source / 'joint_fit.f95', source / 'shared_nbody.f95', source / 'model_only.f95', *sorted(source.glob('*.inc'))]:
-        digest.update(path.read_bytes())
-    module_name = 'rvtransit_' + digest.hexdigest()[:16]
-    cache = Path(os.environ.get('EXOSTRIKER_TRANSIT_CACHE_DIR',
-                                str(Path.home() / '.cache/exostriker/transit-model')))
-    cache.mkdir(parents=True, exist_ok=True)
-    binary = cache / (module_name + sysconfig.get_config_var('EXT_SUFFIX'))
-    if not binary.exists():
-        if not shutil.which('gfortran') or not shutil.which('meson') or not shutil.which('ninja'):
-            raise RuntimeError('Native transit models require gfortran, meson and ninja on PATH.')
-        with tempfile.TemporaryDirectory(prefix='rv-transit-model-') as directory:
-            directory = Path(directory)
-            for path in [source / 'rvmod_for.f95', source / 'joint_fit.f95', source / 'shared_nbody.f95', source / 'model_only.f95', *source.glob('*.inc')]:
-                shutil.copy2(path, directory / path.name)
-            env = os.environ.copy()
-            options = '-O0 -g -fcheck=all -fbacktrace' if debug else '-O3'
-            env['FFLAGS'] = (env.get('FFLAGS', '') + ' ' + options
-                            + ' -std=legacy -fmax-stack-var-size=32768')
-            include = '-I' + str(directory)
-            env['FFLAGS'] += ' ' + (subprocess.list2cmdline([include])
-                                    if sys.platform == 'win32' else shlex.quote(include))
-            command = [sys.executable, '-m', 'numpy.f2py', '-c', '--backend', 'meson',
-                       '-m', module_name, 'rvmod_for.f95', 'joint_fit.f95', 'shared_nbody.f95', 'model_only.f95', 'only:', 'relative_astrometry_model', 'timing_model', 'astrometry_model', 'astrometry_nbody', 'transit_event_model', 'rv_transit_model', 'rv_transit_nbody', 'rv_transit_model_parts', 'rv_transit_nbody_parts', 'rv_transit_phased_model', 'rv_transit_geometry', 'rv_transit_event_flux', 'rv_transit_density', 'rv_transit_nbody_ttvfast_parts', 'rv_transit_geometry_ttvfast', 'rv_transit_likelihood', 'ttv_likelihood', 'native_joint_fit', 'native_joint_loglik', 'joint_timing_likelihood', 'joint_shared_nbody', ':']
-            result = subprocess.run(command, cwd=directory, env=env, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, timeout=180)
-            if result.returncode:
-                (cache / 'build-error.log').write_text(result.stdout)
-                raise RuntimeError('Cannot build native transit model:\n' + result.stdout[-6000:])
-            # Publish atomically, including when separate GUI workers build at once.
-            with tempfile.NamedTemporaryFile(dir=cache, delete=False) as target:
-                staged = Path(target.name)
-                with (directory / binary.name).open('rb') as compiled:
-                    shutil.copyfileobj(compiled, target)
-            try:
-                staged.replace(binary)
-            except PermissionError:
-                # Windows can keep a concurrently loaded identical DLL open.
-                staged.unlink(missing_ok=True)
-                if not binary.exists():
-                    raise
-    spec = importlib.util.spec_from_file_location(module_name, binary)
-    library = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(library)
-    _LIBRARY = library
-    return library
+    if _LIBRARY is None:
+        from RV_mod.rvmod import rvmod_for
+        required = ('native_joint_fit', 'native_joint_loglik', 'absolute_astrometry_model',
+                    'mixed_orbit_model')
+        if not all(hasattr(rvmod_for, name) for name in required):
+            raise RuntimeError('Rebuild RVmod to enable the unified native model API.')
+        _LIBRARY = rvmod_for
+    return _LIBRARY
 
 
 def evaluate(planets, times, *, stellar_radius=1., scaled_axis=None, radius_ratio,
              epoch=0., dataset=0, offsets=None, jitters=None, limb_dark=None,
              coefficients=None, exposure_time=0., supersample_factor=1,
              quadrature_order=128, model='keplerian', stellar_mass=1.,
-             step=None, tolerance=1.e-12, max_steps=1000000, phase='M0', t0=None, rho_star=None, jacobi_convention='standard', _observations=None, _shared_nbody=False):
+             step=None, tolerance=1.e-12, max_steps=1000000, phase='M0', t0=None, rho_star=None, jacobi_convention='standard', _observations=None, _shared_nbody=False, dynamical_planets=None):
     """Return RV [m/s], normalized flux, flux-offset and per-sample jitter.
 
     planets rows: K [m/s], P [days], e, omega [deg], M(epoch) [deg], i [deg],
@@ -146,7 +98,7 @@ def evaluate(planets, times, *, stellar_radius=1., scaled_axis=None, radius_rati
     if model == 'nbody':
         if not np.isfinite(stellar_radius) or stellar_radius <= 0:
             raise ValueError('stellar_radius must be finite and positive.')
-        masses, axes_au = _mass_axes(planets, stellar_mass)
+        masses, axes_au = _mass_axes(planets, stellar_mass, dynamical_planets)
         axis = axes_au * jacobi_axis_factor(planets, masses, stellar_mass, jacobi_convention) * 1.49597892e11 / (stellar_radius * 6.957e8)
         if scaled_axis is not None:
             supplied = np.broadcast_to(np.asarray(scaled_axis, dtype=float), axis.shape)
@@ -202,7 +154,7 @@ def evaluate(planets, times, *, stellar_radius=1., scaled_axis=None, radius_rati
             masses if model == 'nbody' else np.zeros(len(planets)), stellar_mass,
             stellar_radius, epoch, laws, sets, exposure, samples.astype(np.int32),
             int(quadrature_order), model, step, tolerance, int(max_steps),
-            phase, transit_input, jacobi_convention, _observations)
+            phase, transit_input, jacobi_convention, _observations, dynamical_planets)
     with _LOCK:
         # Some f2py versions cannot wrap zero-sized observation buffers. Still
         # validate all native parameters, then discard the dummy prediction.
@@ -220,6 +172,24 @@ def evaluate(planets, times, *, stellar_radius=1., scaled_axis=None, radius_rati
              mean_anomaly, transit_epoch, status) = _native().rv_transit_phased_model(
                 native_times, native_labels, rows, float(stellar_radius), float(epoch), laws, sets,
                 exposure, samples.astype(np.int32), int(quadrature_order), int(phase == 't0'), transit_input)
+        elif model == 'nbody' and dynamical_planets is not None:
+            if np.any(radii != 0.) or np.any(exposure != 0.):
+                raise ValueError('Mixed model-only evaluation supports instantaneous RVs, not occultations.')
+            from mixed_dynamics import native_mode
+            order = np.argsort(planets[:, 1], kind='stable')
+            time_order = np.argsort(native_times, kind='stable')
+            mode = native_mode(True, np.asarray(dynamical_planets)[order])
+            components, _, _, status = _native().mixed_orbit_model(
+                native_times[time_order] - epoch, planets[order, 1:], planets[order, 0],
+                stellar_mass, mode, step, tolerance, int(max_steps), int(jacobi_convention == 'ttvfast'))
+            components = components[np.argsort(time_order)][:, np.argsort(order)]
+            rv = np.sum(components, axis=1)
+            flux = np.ones(len(native_times))
+            model_flux = flux - sets[native_labels - 1, 0]
+            jitter = sets[native_labels - 1, 1]
+            planet_radius = np.zeros(len(planets))
+            mean_anomaly = np.mod(planets[:, 4], 360.)
+            transit_epoch = None
         else:
             mean_anomaly = np.mod(planets[:, 4], 360.)
             transit_epoch = None  # N-body transit epochs must be measured on the trajectory.
@@ -258,9 +228,23 @@ def density_geometry(period, rho_star, stellar_mass=1.):
     return axis, radius
 
 
-def _mass_axes(planets, stellar_mass):
+def _mass_axes(planets, stellar_mass, dynamical_planets=None):
     """Load the existing RV conversion without importing the GUI/session package."""
     global _JACOBI
+    if dynamical_planets is not None:
+        flags = np.asarray(dynamical_planets)
+        if flags.shape != (len(planets),) or not np.all(np.isin(flags, [0, 1])):
+            raise ValueError('Supply one boolean dynamical flag per planet.')
+        flags = flags.astype(bool)
+        masses = np.zeros(len(planets))
+        axes = np.zeros(len(planets))
+        if np.any(flags):
+            masses[flags], axes[flags] = _mass_axes(planets[flags], stellar_mass)
+        for index in np.flatnonzero(~flags):
+            mass, axis = _mass_axes(planets[index:index + 1], stellar_mass)
+            masses[index] = mass[0]
+            axes[index] = axis[0]
+        return masses, axes
     if _JACOBI is None:
         path = Path(__file__).resolve().parent / 'RV_mod' / 'jacobi.py'
         spec = importlib.util.spec_from_file_location('_exostriker_transit_jacobi', path)
@@ -284,12 +268,9 @@ def jacobi_axis_factor(planets, masses, stellar_mass, convention):
 
 
 def session_jacobi_convention(session):
-    """Old transit/TTV likelihoods use TTVFast; RV-only uses standard RVmod."""
-    convention = getattr(session, 'native_jacobi_convention', 'auto')
-    if convention == 'auto':
-        kinds = getattr(session, 'type_fit', {})
-        convention = 'ttvfast' if kinds.get('Transit', False) or kinds.get('TTV', False) else 'standard'
-    return convention
+    """Use a persisted convention instead of changing it with fit components."""
+    from orbital_conventions import resolve_jacobi
+    return resolve_jacobi(session)
 
 
 def _run_nbody(planets, masses, radii, times, labels, stellar_mass, stellar_radius,
@@ -355,10 +336,12 @@ def from_session(session, times=None, *, dataset=0, radius_mode=None, model=None
         model = 'nbody' if session.mod_dynamical else 'keplerian'
     if model not in ('keplerian', 'nbody'):
         raise ValueError("model must be 'keplerian' or 'nbody'.")
-    if model == 'nbody':
-        mixed = getattr(session, 'mixed_fit', {0: False})
-        if bool(np.asarray(mixed[0]).item()):
-            raise ValueError('Mixed dynamical subsets are not supported by this transit evaluator.')
+    from mixed_dynamics import dynamical_mask
+    flags = dynamical_mask(session, slots) if model == 'nbody' else None
+    if flags is not None:
+        if session.type_fit.get('Transit') or session.type_fit.get('TTV'):
+            raise ValueError('Mixed transit/timing models are not supported.')
+        options['dynamical_planets'] = flags
     if radius_mode is None:
         radius_mode = 'density' if getattr(session, 'rho', False) or options.get('rho_star') is not None else ('stellar' if model == 'nbody' or getattr(session, 'stellar_mass_radius', False) else 'scaled')
     if any(session.omega_dot[i] != 0 for i in slots):
@@ -373,7 +356,7 @@ def from_session(session, times=None, *, dataset=0, radius_mode=None, model=None
         rows[:, 3] = omega
         rows[:, 4] = (np.array([session.lamb[i] for i in slots])-omega) % 360.
     if model == 'nbody' and getattr(session, 'copl_incl', False) and len(rows):
-        rows[:, 5] = rows[0, 5]
+        rows[:, 5] = rows[reference_index(session, slots), 5]
     stellar_radius = options.get('stellar_radius', session.stellar_radius)
     stellar_mass = options.get('stellar_mass', session.params.stellar_mass)
     if radius_mode != 'density' and (not np.isfinite(stellar_radius) or stellar_radius <= 0):
@@ -389,7 +372,7 @@ def from_session(session, times=None, *, dataset=0, radius_mode=None, model=None
         axis = [session.pl_a[i] for i in slots]
     elif radius_mode == 'stellar':
         # Same conversion already used by the RV session; no independent t0/aR fit.
-        masses, axes_au = _mass_axes(rows, stellar_mass)
+        masses, axes_au = _mass_axes(rows, stellar_mass, flags)
         convention = options.get('jacobi_convention', session_jacobi_convention(session))
         if model == 'nbody':
             axes_au *= jacobi_axis_factor(rows, masses, stellar_mass, convention)
@@ -416,6 +399,8 @@ def from_session(session, times=None, *, dataset=0, radius_mode=None, model=None
                     limb_dark=list(session.ld_m), coefficients=coeff)
     if model == 'nbody':
         defaults['jacobi_convention'] = session_jacobi_convention(session)
+        if flags is not None:
+            defaults['radius_ratio'] = np.zeros(len(slots))
     if phase == 't0':
         defaults['t0'] = [session.t0[i] for i in slots]
     defaults.update(options)
